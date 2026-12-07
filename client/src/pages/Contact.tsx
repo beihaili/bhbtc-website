@@ -1,6 +1,5 @@
-import { useState } from "react";
-import Navigation from "@/components/Navigation";
 import Footer from "@/components/Footer";
+import Navigation from "@/components/Navigation";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -12,41 +11,49 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  ArrowRight,
-  Github,
-  Mail,
-  MessageSquare,
-  Send,
-  Twitter,
-} from "lucide-react";
+import { XIcon } from "@/components/XIcon";
+import { profile, socialLinks } from "@/site/profile";
+import { ArrowRight, Github, Mail, MessageSquare, Send } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 const contactMethods = [
   {
     icon: Mail,
-    title: "邮件联系",
-    description: "适合合作、技术问题和正式沟通",
+    title: "正式沟通",
+    description: "开源协作、技术交流、播客采访，建议直接邮件说明背景与目标。",
     action: "发送邮件",
-    link: "mailto:libohan0218@gmail.com",
+    link: socialLinks.email,
   },
   {
     icon: Github,
-    title: "GitHub",
-    description: "适合项目 Issue、PR 和代码讨论",
+    title: "开源协作",
+    description: `项目 Issue、PR、文档修正与协议讨论，优先提交到 GitHub ${profile.githubUsername}。`,
     action: "访问 GitHub",
-    link: "https://github.com/beihaili",
+    link: socialLinks.github,
   },
   {
-    icon: Twitter,
-    title: "Twitter",
-    description: "适合关注动态、轻量交流和内容反馈",
-    action: "关注我",
-    link: "https://x.com/bhbtc1337",
+    icon: XIcon,
+    title: "X 公开动态",
+    description: `查看 sats4tokens、中本聪原档检索与作品置顶目录，可通过 @${profile.xHandle} 联系。`,
+    action: "打开置顶目录",
+    link: socialLinks.xPinnedDirectory,
   },
 ];
 
-const topics = ["比特币开发", "开源项目", "Web3 教程", "AI 内容实验"];
+const usefulContext = [
+  "你想讨论的问题、仓库或协议细节",
+  "相关链接、PR、复现步骤或原档编号",
+  "期望时间线与需要我参与的部分",
+  "不接广告、不带单、不讨论币价预测",
+];
+
+const topics = [
+  "sats4tokens / HTTP 402",
+  "Bitcoin Core & Taproot",
+  "2008–2010 中本聪原档",
+  "MCP 与 Signet 任务轨",
+];
 
 export default function Contact() {
   const [formData, setFormData] = useState({
@@ -84,8 +91,8 @@ export default function Contact() {
     try {
       const formspreeId = import.meta.env.VITE_FORMSPREE_ID;
       if (!formspreeId) {
-        const mailto = `mailto:libohan0218@gmail.com?subject=${encodeURIComponent(
-          formData.subject || "来自网站的消息"
+        const mailto = `${socialLinks.email}?subject=${encodeURIComponent(
+          formData.subject || "来自 bhbtc.xyz 的消息"
         )}&body=${encodeURIComponent(
           `来自: ${formData.name} (${formData.email})\n\n${formData.message}`
         )}`;
@@ -105,7 +112,7 @@ export default function Contact() {
       });
 
       if (res.ok) {
-        toast.success("消息已发送！我会尽快回复您。");
+        toast.success("消息已发送，我会尽快回复。");
         setFormData({ name: "", email: "", subject: "", message: "" });
       } else {
         toast.error("发送失败，请稍后重试或直接发送邮件。");
@@ -118,56 +125,57 @@ export default function Contact() {
   };
 
   return (
-    <div className="site-page">
+    <div className="editorial-page">
       <Navigation />
 
       <main className="flex-1 overflow-hidden">
-        <section className="relative overflow-hidden pt-32 pb-16 md:pt-36 md:pb-24">
-          <img
-            src="/images/web3-project-bg.jpg"
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 h-full w-full object-cover opacity-[0.24]"
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-background/[0.84] via-background/95 to-background" />
+        <section className="workstation-dot-grid relative overflow-hidden pt-28 pb-14 md:pt-32 md:pb-20 border-b border-border">
           <div className="container relative z-10">
-            <div className="mx-auto max-w-4xl text-center">
-              <div className="section-kicker mb-5">
-                <MessageSquare className="h-4 w-4" />
-                联系我
+            <div className="editorial-shell">
+              <div className="max-w-4xl">
+                <div className="editorial-eyebrow">
+                  <MessageSquare className="h-4 w-4" />
+                  Contact
+                </div>
+                <h1 className="text-3xl font-bold leading-tight md:text-5xl">
+                  有明确的问题、仓库或协作方向，可以直接联系。
+                </h1>
+                <p className="mt-5 max-w-3xl text-base leading-8 text-muted-foreground">
+                  欢迎讨论 sats4tokens、HTTP 402 / Cashu 协议集成、Bitcoin Core
+                  学习、中本聪原始档案校对与开源写作。{profile.policyZh}。
+                </p>
               </div>
-              <h1 className="text-4xl font-black leading-tight md:text-6xl">
-                有问题、想法或合作，可以直接发来
-              </h1>
-              <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">
-                比特币、Web3、开源项目、AI 内容实验都可以聊。描述越具体，
-                我越容易给出有用的回复。
-              </p>
             </div>
           </div>
         </section>
 
-        <section className="pb-20">
+        <section className="py-14 md:py-20">
           <div className="container">
-            <div className="mx-auto grid max-w-6xl gap-6 md:grid-cols-3">
+            <div className="editorial-shell grid gap-4 md:grid-cols-3">
               {contactMethods.map(method => {
                 const Icon = method.icon;
                 return (
                   <a
                     key={method.title}
                     href={method.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="elevated-card rounded-3xl p-6"
+                    target={
+                      method.link.startsWith("mailto:") ? undefined : "_blank"
+                    }
+                    rel={
+                      method.link.startsWith("mailto:")
+                        ? undefined
+                        : "noopener noreferrer"
+                    }
+                    className="editorial-card rounded-lg p-6"
                   >
-                    <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/12 text-primary">
-                      <Icon className="h-6 w-6" />
+                    <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-md bg-primary/12 text-primary">
+                      <Icon className="h-5 w-5" />
                     </div>
-                    <h2 className="text-xl font-black">{method.title}</h2>
-                    <p className="mt-3 min-h-14 leading-7 text-muted-foreground">
+                    <h2 className="text-lg font-bold">{method.title}</h2>
+                    <p className="mt-2.5 min-h-14 text-sm leading-6 text-muted-foreground">
                       {method.description}
                     </p>
-                    <div className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-primary">
+                    <div className="link-arrow mt-4">
                       {method.action}
                       <ArrowRight className="h-4 w-4" />
                     </div>
@@ -176,32 +184,41 @@ export default function Contact() {
               })}
             </div>
 
-            <div className="mx-auto mt-12 grid max-w-6xl gap-8 lg:grid-cols-[0.85fr_1.15fr]">
-              <div className="rounded-[2rem] border border-primary/25 bg-[#120b0d] p-6 text-white shadow-2xl shadow-primary/10 md:p-8">
-                <div className="section-kicker mb-5 border-white/[0.15] bg-white/10 text-[#ffb16a]">
+            <div className="editorial-shell mt-10 grid gap-8 lg:grid-cols-[0.82fr_1.18fr]">
+              <div className="editorial-panel rounded-lg p-6 md:p-8">
+                <div className="editorial-eyebrow">
                   <Mail className="h-4 w-4" />
-                  写信前可以带上这些信息
+                  Before writing
                 </div>
-                <h2 className="text-3xl font-black">让沟通更高效</h2>
-                <p className="mt-4 leading-8 text-white/[0.72]">
-                  如果是技术问题，最好附上仓库、复现步骤或截图。如果是合作，
-                  直接说明目标、时间线和你希望我参与的部分。
+                <h2 className="text-2xl font-bold">直接切入正题</h2>
+                <p className="mt-3 text-sm leading-7 text-muted-foreground">
+                  技术问题请附上复现步骤、日志或仓库链接。协作请写清目标、时间线与分工。
                 </p>
-                <div className="mt-8 grid gap-3 sm:grid-cols-2">
-                  {topics.map(topic => (
+                <div className="mt-6 grid gap-2.5">
+                  {usefulContext.map(item => (
                     <div
+                      key={item}
+                      className="rounded-md border border-border bg-background/60 px-4 py-3 text-sm font-medium"
+                    >
+                      {item}
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-6 flex flex-wrap gap-2">
+                  {topics.map(topic => (
+                    <span
                       key={topic}
-                      className="rounded-2xl border border-white/[0.12] bg-white/10 px-4 py-3 font-bold"
+                      className="rounded-md border border-primary/25 bg-primary/10 px-3 py-1 font-mono text-xs font-semibold text-primary"
                     >
                       {topic}
-                    </div>
+                    </span>
                   ))}
                 </div>
               </div>
 
-              <Card className="rounded-[2rem] border-border/60 bg-card/90 shadow-2xl shadow-black/5 dark:bg-white/[0.08]">
+              <Card className="rounded-lg border-border bg-card">
                 <CardHeader className="p-6 md:p-8">
-                  <CardTitle className="flex items-center gap-2 text-2xl font-black">
+                  <CardTitle className="flex items-center gap-2 text-2xl font-bold">
                     <MessageSquare className="h-5 w-5 text-primary" />
                     发送消息
                   </CardTitle>
@@ -210,16 +227,16 @@ export default function Contact() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="p-6 pt-0 md:p-8 md:pt-0">
-                  <form onSubmit={handleSubmit} className="space-y-6">
+                  <form onSubmit={handleSubmit} className="space-y-5">
                     <div className="grid gap-4 md:grid-cols-2">
                       <div className="space-y-2">
                         <Label htmlFor="name">
-                          姓名 <span className="text-destructive">*</span>
+                          称呼 <span className="text-destructive">*</span>
                         </Label>
                         <Input
                           id="name"
                           name="name"
-                          placeholder="您的姓名"
+                          placeholder="你的名字或 ID"
                           value={formData.name}
                           onChange={handleChange}
                           required
@@ -246,7 +263,7 @@ export default function Contact() {
                       <Input
                         id="subject"
                         name="subject"
-                        placeholder="消息主题"
+                        placeholder="想讨论什么问题"
                         value={formData.subject}
                         onChange={handleChange}
                       />
@@ -259,18 +276,17 @@ export default function Contact() {
                       <Textarea
                         id="message"
                         name="message"
-                        placeholder="请直接写清楚背景、目标和你希望我帮忙的地方..."
-                        rows={7}
+                        placeholder="请写清楚背景、目标、相关链接和你希望推进的下一步。"
                         value={formData.message}
                         onChange={handleChange}
+                        rows={6}
                         required
                       />
                     </div>
 
                     <Button
                       type="submit"
-                      size="lg"
-                      className="h-12 w-full rounded-full"
+                      className="w-full rounded-md"
                       disabled={isSubmitting}
                     >
                       {isSubmitting ? (

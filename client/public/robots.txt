@@ -1,4 +1,8 @@
 User-agent: *
 Allow: /
 
+# Machine-readable agent entry points
+# https://bhbtc.xyz/llms.txt
+# https://bhbtc.xyz/ai/profile.json
+
 Sitemap: https://bhbtc.xyz/sitemap.xml

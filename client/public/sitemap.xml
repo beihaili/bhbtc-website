@@ -6,12 +6,17 @@
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/about</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
+    <loc>https://bhbtc.xyz/llms.txt</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog</loc>
+    <loc>https://bhbtc.xyz/ai/profile.json</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://bhbtc.xyz/writing</loc>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
@@ -21,67 +26,72 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://bhbtc.xyz/about</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://bhbtc.xyz/contact</loc>
     <changefreq>yearly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/boss-challenge-route-builder</loc>
+    <loc>https://bhbtc.xyz/writing/boss-challenge-route-builder</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/boss-challenge-lightning-node</loc>
+    <loc>https://bhbtc.xyz/writing/boss-challenge-lightning-node</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/boss-challenge-coin-selection</loc>
+    <loc>https://bhbtc.xyz/writing/boss-challenge-coin-selection</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/default-no-trust</loc>
+    <loc>https://bhbtc.xyz/writing/default-no-trust</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/mom-asked-to-withdraw</loc>
+    <loc>https://bhbtc.xyz/writing/mom-asked-to-withdraw</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/night-of-312</loc>
+    <loc>https://bhbtc.xyz/writing/night-of-312</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/fomo-and-shortcuts</loc>
+    <loc>https://bhbtc.xyz/writing/fomo-and-shortcuts</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/coolest-bitcoin-transaction</loc>
+    <loc>https://bhbtc.xyz/writing/coolest-bitcoin-transaction</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/bitcoin-history-intro</loc>
+    <loc>https://bhbtc.xyz/writing/bitcoin-history-intro</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/web3-learning-path</loc>
+    <loc>https://bhbtc.xyz/writing/web3-learning-path</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/bitcoin-philosophy</loc>
+    <loc>https://bhbtc.xyz/writing/bitcoin-philosophy</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://bhbtc.xyz/blog/open-source-spirit</loc>
+    <loc>https://bhbtc.xyz/writing/open-source-spirit</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>

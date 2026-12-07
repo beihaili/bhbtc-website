@@ -1,0 +1,197 @@
+{
+  "schema_version": "1.1.0",
+  "site": "https://bhbtc.xyz",
+  "identity": {
+    "name": "Beihai",
+    "name_zh": "北海",
+    "handle": "@bhbtc1337",
+    "github": "https://github.com/beihaili",
+    "github_username": "beihaili",
+    "x": "https://x.com/bhbtc1337",
+    "x_pinned_directory": "https://x.com/bhbtc1337/status/2129814759268917479",
+    "tagline": "HODL&BUILD BITCOIN",
+    "role": "Bitcoin protocol builder, archival curator, and open-source technical writer"
+  },
+  "policy": {
+    "zh": "不带单、不喊涨跌、不接广告",
+    "en": "No trade calls, no price shills, no paid ads."
+  },
+  "endpoints": {
+    "llms_txt": "https://bhbtc.xyz/llms.txt",
+    "profile_json": "https://bhbtc.xyz/ai/profile.json",
+    "satoshi_archive_json": "https://bhbtc.xyz/data/satoshi-archive.json",
+    "satoshi_forensics_json": "https://bhbtc.xyz/data/satoshi-forensics.json",
+    "overflow_warroom_json": "https://bhbtc.xyz/data/overflow-warroom.json",
+    "static_quote_card_template": "https://bhbtc.xyz/q/{id}",
+    "sats4tokens_mainnet": "https://sats4tokens.bhbtc.xyz/",
+    "sats4tokens_v2_discovery": "https://sats4tokens.bhbtc.xyz/.well-known/sats4tokens.json",
+    "sats4tokens_v2_http402": "https://sats4tokens.bhbtc.xyz/api/402/v1/chat/completions",
+    "sats4tokens_v2_receipt": "https://sats4tokens.bhbtc.xyz/api/order/{id}/receipt",
+    "writing_index": "https://bhbtc.xyz/writing"
+  },
+  "protocols": {
+    "sats4tokens": {
+      "name": "sats4tokens",
+      "wave": 1,
+      "license": "MIT",
+      "mainnet_url": "https://sats4tokens.bhbtc.xyz/",
+      "github_url": "https://github.com/beihaili/sats4tokens",
+      "tracks": {
+        "main_live": {
+          "mode": "Key Shop (live on mainnet)",
+          "payment_rails": ["Lightning (NUT-04/17)", "Cashu (NUT-03/07/09/13)"],
+          "features": ["Capped API key issuance", "NWC (NIP-47) auto top-up", "BIP-137/322 /claim"]
+        },
+        "v2_branch": {
+          "branch": "feat/v2-open-core-foundation",
+          "mode": "Per-request HTTP 402",
+          "discovery_path": "/.well-known/sats4tokens.json",
+          "route_pattern": "POST /api/402/v1/*",
+          "chat_completions_path": "POST /api/402/v1/chat/completions",
+          "receipt_path": "GET /api/order/:id/receipt",
+          "challenge_status": 402,
+          "payment_headers": ["X-Cashu", "WWW-Authenticate: L402"],
+          "receipt_headers": ["X-Sats4Tokens-Receipt", "X-Sats4Tokens-Receipt-Sig"],
+          "receipt_signature": "Ed25519"
+        }
+      },
+      "backends": ["new-api", "LiteLLM", "built-in zero-dependency metering proxy"],
+      "milestones": {
+        "origin_date": "2026-10-02",
+        "origin_event": "bitcoin++ Berlin 2026",
+        "first_mainnet_call_sats": 1161,
+        "ecosystem_recognition_date": "2026-10-06",
+        "ecosystem_recognition": ["@CashuBTC repost", "awesome-cashu (LLM Purchase)"]
+      },
+      "verification": {
+        "unit_tests": "135+",
+        "testnut_e2e_checks": 15,
+        "crash_demo_command": "npm run crash-demo -- [cashu|lightning] [after-writeahead|after-mint]",
+        "crash_recovery_invariant": "0 sats lost, 0 double-pay via WAL ledger.json + NUT-13 deterministic secrets + NUT-09 restore"
+      },
+      "honest_boundaries": [
+        "Proxy / list price billing model; does not claim official direct vendor API.",
+        "Payment-layer pseudonymous only; not AWS Nitro Enclave confidential compute; does not promise the server cannot see prompts.",
+        "Single-Mint custodial before withdrawal; top up on demand as you use it."
+      ]
+    }
+  },
+  "archive": {
+    "name": "2008-2010 Satoshi Nakamoto Primary Archive",
+    "dataset_url": "https://bhbtc.xyz/data/satoshi-archive.json",
+    "forensics_url": "https://bhbtc.xyz/data/satoshi-forensics.json",
+    "overflow_warroom_url": "https://bhbtc.xyz/data/overflow-warroom.json",
+    "interactive_url": "https://bhbtc.xyz/#archive",
+    "forensics_section_url": "https://bhbtc.xyz/#forensics",
+    "warroom_section_url": "https://bhbtc.xyz/#warroom",
+    "static_og_quote_template": "https://bhbtc.xyz/q/{id}",
+    "counts": {
+      "verified_satoshi_2008_2010": 581,
+      "satoshi_bitcointalk_posts": 539,
+      "satoshi_p2pfoundation_posts": 3,
+      "satoshi_emails": 39,
+      "early_cypherpunks_emails_total": 72,
+      "disputed_2014_outlier_id": "p2p-post14",
+      "key_debate_topics": [191, 198, 202, 360, 532, 571, 823, 1735]
+    },
+    "forensics_highlights": {
+      "silence_window_utc": "07:00-11:59 UTC",
+      "lone_sleep_breach_id": "topic1735-msg26999",
+      "lone_sleep_breach_utc": "2010-12-05T09:08:08Z",
+      "double_space_forum_percent": 95.1,
+      "double_space_email_percent": 95.5,
+      "double_space_peers_percent": 29.6
+    },
+    "overflow_incident": {
+      "cve": "CVE-2010-5139",
+      "date_utc": "2010-08-15",
+      "bad_block_height": 74638,
+      "patch_duration": "2h 36m",
+      "svn_revision": 132,
+      "sources": ["topic=823", "email-61"]
+    },
+    "deep_link_templates": {
+      "by_query": "https://bhbtc.xyz/#archive?q={query}",
+      "by_id": "https://bhbtc.xyz/#archive?id={id}",
+      "static_og_card": "https://bhbtc.xyz/q/{id}"
+    },
+    "hot_queries": ["quantum", "lost", "scaling", "20 years", "banks", "spv"]
+  },
+  "projects": [
+    {
+      "id": "sats4tokens",
+      "wave": 1,
+      "name": "sats4tokens",
+      "license": "MIT",
+      "mainnet": "https://sats4tokens.bhbtc.xyz/",
+      "github": "https://github.com/beihaili/sats4tokens",
+      "summary": "Bitcoin-native LLM payment gateway: main live Key Shop (Lightning NUT-04/17 & Cashu NUT-03/07/09/13, NWC NIP-47, BIP-137/322 /claim) and v2 HTTP 402 (/api/402/v1/*) with WAL + NUT-13/NUT-09 crash recovery and Ed25519 receipts."
+    },
+    {
+      "id": "stories-about-bitcoin",
+      "wave": 2,
+      "name": "Stories-about-Bitcoin",
+      "name_zh": "比特币那些事儿",
+      "license": "CC BY-SA 4.0 / MIT",
+      "zh_url": "https://beihaili.github.io/Stories-about-Bitcoin/zh/",
+      "en_url": "https://beihaili.github.io/Stories-about-Bitcoin/en/",
+      "github": "https://github.com/beihaili/Stories-about-Bitcoin",
+      "metrics": {
+        "chapters": 39,
+        "eras": 9,
+        "era_span": "1976-2025",
+        "chinese_chars": "~270,000",
+        "release": "v3.0 bilingual PDF & EPUB",
+        "anthology": "The Garden"
+      }
+    },
+    {
+      "id": "get-started-with-web3",
+      "wave": 3,
+      "name": "Get-Started-with-Web3",
+      "license": "MIT / CC BY 4.0",
+      "url": "https://beihaili.github.io/Get-Started-with-Web3/",
+      "github": "https://github.com/beihaili/Get-Started-with-Web3",
+      "companion_repo": "https://github.com/beihaili/Bitcoin-Study-Quests",
+      "metrics": {
+        "github_stars": "585+",
+        "modules": 11,
+        "lessons": 62,
+        "glossary_terms": 63,
+        "bilingual_ai_index_entries": 124,
+        "mcp_tools": 6,
+        "quest_track_days": 14
+      },
+      "ai_interfaces": [
+        "llms.txt",
+        "ai/manifest.json",
+        "ai/content-index.json",
+        "6-tool local read-only MCP Server"
+      ]
+    }
+  ],
+  "proof_of_work": {
+    "boss_challenge": {
+      "program": "Chaincode Labs BOSS Challenge",
+      "status": "completed",
+      "artifacts": [
+        "Signet wallet",
+        "Taproot 2-of-2 multisig (OP_CHECKSIGADD)",
+        "6-strategy Coin Selection",
+        "LND multi-hop routing & onion packet"
+      ]
+    },
+    "full_node": {
+      "network": "Bitcoin Mainnet",
+      "data_size": "761GB+",
+      "block_height": "902,873+"
+    },
+    "podcast": {
+      "show": "发现比特币",
+      "episode": "#97",
+      "date": "2026-04-25",
+      "duration_minutes": 50,
+      "platforms": ["YouTube", "Spotify"]
+    }
+  }
+}

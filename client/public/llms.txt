@@ -1,0 +1,88 @@
+# @bhbtc1337 · bhbtc.xyz — Machine-Readable Index (llms.txt)
+
+> Personal Bitcoin protocol workstation, 2008-2010 Satoshi Nakamoto primary archive, forensic dataset, and open-source publishing index maintained by Beihai (北海 / @bhbtc1337 / GitHub: beihaili).
+
+## Identity & Policy
+- Handle: `@bhbtc1337` (Beihai / 北海)
+- GitHub: https://github.com/beihaili
+- X: https://x.com/bhbtc1337
+- X Pinned Directory: https://x.com/bhbtc1337/status/2129814759268917479
+- Site: https://bhbtc.xyz
+- Machine Manifest (JSON): https://bhbtc.xyz/ai/profile.json
+- Satoshi Archive Dataset (JSON): https://bhbtc.xyz/data/satoshi-archive.json
+- Satoshi Forensics Dataset (JSON): https://bhbtc.xyz/data/satoshi-forensics.json
+- Aug 15, 2010 Overflow War Room Dataset (JSON): https://bhbtc.xyz/data/overflow-warroom.json
+- Static Quote OG Cards: https://bhbtc.xyz/q/<id> (e.g. https://bhbtc.xyz/q/topic198-msg1647)
+- Editorial Policy: No trade calls, no price shills, no paid ads. (不带单、不喊涨跌、不接广告)
+
+## Wave 1 · sats4tokens (Bitcoin-Native LLM Payment Gateway)
+- Mainnet Endpoint (`main` live): https://sats4tokens.bhbtc.xyz/
+- Source Code (MIT): https://github.com/beihaili/sats4tokens
+- Honest Branch Framing (`main` vs `v2`):
+  - `main` (Live on https://sats4tokens.bhbtc.xyz/): Key Shop — pay sats via Lightning (`NUT-04/17`) or Cashu (`NUT-03/07/09/13`) to obtain a capped API key; supports NWC (`NIP-47`) auto top-up and BIP-137/322 `/claim`. Works with `new-api`, `LiteLLM`, or its built-in zero-dependency metering proxy.
+  - `v2` (`feat/v2-open-core-foundation` branch): Per-request HTTP 402 (`POST /api/402/v1/*`, e.g. `POST /api/402/v1/chat/completions`), discovery endpoint `GET /.well-known/sats4tokens.json`, receipt lookup `GET /api/order/:id/receipt`, and Ed25519 signed headers `X-Sats4Tokens-Receipt` + `X-Sats4Tokens-Receipt-Sig`.
+- Milestones & Verification:
+  - Born 2026-10-02 at bitcoin++ Berlin 2026; first mainnet call paid 1,161 sats from a mobile wallet.
+  - 2026-10-06 reposted by `@CashuBTC` and listed in `awesome-cashu` under LLM Purchase.
+  - Test suite: 135+ unit tests + 15 testnut E2E checks.
+  - Crash recovery (`npm run crash-demo -- [cashu|lightning] [after-writeahead|after-mint]`): Write-Ahead Log (`ledger.json` `SETTLING` state) + Cashu `NUT-13` deterministic secrets + `NUT-09` restore guarantees `0 sats lost` and `0 double-pay` across `SIGKILL` (`kill -9`) interrupts.
+- HTTP 402 Request Skeleton (`v2` · `feat/v2-open-core-foundation`):
+  1. Discovery:
+     ```http
+     GET https://sats4tokens.bhbtc.xyz/.well-known/sats4tokens.json
+     ```
+  2. Unpaid request:
+     ```http
+     POST https://sats4tokens.bhbtc.xyz/api/402/v1/chat/completions
+     Content-Type: application/json
+
+     {"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "ping"}]}
+     ```
+  3. Server response: `402 Payment Required` with `X-Cashu` (NUT-24 payment request) and/or `WWW-Authenticate: L402`.
+  4. Paid retry:
+     ```http
+     POST https://sats4tokens.bhbtc.xyz/api/402/v1/chat/completions
+     Content-Type: application/json
+     X-Cashu: cashuB...
+     ```
+  5. Settlement response: `200 OK` completion plus Ed25519 receipt headers `X-Sats4Tokens-Receipt` and `X-Sats4Tokens-Receipt-Sig` (also queryable via `GET /api/order/:id/receipt`).
+- Honest Boundaries (Trust Ledger):
+  1. Proxy / list price billing model; does NOT claim to be an official direct vendor API.
+  2. Payment-layer pseudonymous only; NOT AWS Nitro Enclave confidential compute; does NOT promise the server cannot inspect prompts.
+  3. Single-Mint custodial before withdrawal; top up on demand as you use it.
+
+## Module 2 · 2008-2010 Satoshi Primary Archive, Forensics & Overflow War Room
+- Primary Archive JSON: https://bhbtc.xyz/data/satoshi-archive.json
+- Satoshi Forensics JSON: https://bhbtc.xyz/data/satoshi-forensics.json
+  - 581 verified 2008-2010 Satoshi messages (539 Bitcointalk + 3 P2P Foundation + 39 emails; 2014-03-07 `p2p-post14` isolated as disputed outlier).
+  - 24h UTC posting histogram (`07:00-11:59 UTC` 5-hour silence window), lone `09:08:08 UTC` WikiLeaks breach (`topic1735-msg26999`, 7 days before final post `topic2228-msg29479`), and `95.1%` forum / `95.5%` email double-space-after-period stylometry vs `29.6%` early peers.
+- Aug 15, 2010 Overflow War Room JSON: https://bhbtc.xyz/data/overflow-warroom.json
+  - `CVE-2010-5139` block `#74638` 184B BTC `int64_t` overflow 2h 36m live war room replay (`topic=823` + `email-61`, SVN rev 132).
+- Static Pre-Rendered OG Quote Cards: https://bhbtc.xyz/q/<id>
+  - Example: https://bhbtc.xyz/q/topic198-msg1647 (Lost coins), https://bhbtc.xyz/q/topic532-msg6306 (Dan Larimer duel), https://bhbtc.xyz/q/topic1735-msg26999 (WikiLeaks 09:08 UTC breach)
+- Interactive Workstation Anchors:
+  - Archive & Card Studio: https://bhbtc.xyz/#archive
+  - Forensics Lab: https://bhbtc.xyz/#forensics
+  - 184B BTC War Room: https://bhbtc.xyz/#warroom
+  - Deep Link Queries: https://bhbtc.xyz/#archive?q=<keyword> and https://bhbtc.xyz/#archive?id=<post-id>
+
+## Wave 2 · Stories-about-Bitcoin (《比特币那些事儿》)
+- Chinese Reading: https://beihaili.github.io/Stories-about-Bitcoin/zh/
+- English Reading: https://beihaili.github.io/Stories-about-Bitcoin/en/
+- GitHub Repository: https://github.com/beihaili/Stories-about-Bitcoin
+- Stats: 39 chapters, 9 historical eras (1976-2025), ~270,000 Chinese characters, v3.0 bilingual PDF & EPUB, plus community short-story anthology "The Garden".
+- License & Access: CC BY-SA 4.0 / MIT. Zero paywall, no registration.
+
+## Wave 3 · Get-Started-with-Web3 & Bitcoin-Study-Quests
+- Interactive Learning Site: https://beihaili.github.io/Get-Started-with-Web3/
+- Main Repository: https://github.com/beihaili/Get-Started-with-Web3
+- Signet / Testnet Quest Track: https://github.com/beihaili/Bitcoin-Study-Quests
+- Stats: 585+ GitHub Stars, 11 modules, 62 lessons, 63 glossary terms, 124 bilingual AI index entries, 6-tool local read-only MCP Server, and 14-day Signet/Testnet hands-on quest track (zero exchange referral ads).
+- AI-Native Endpoints in Get-Started-with-Web3: `llms.txt`, `ai/manifest.json`, `ai/content-index.json`, plus local read-only MCP Server.
+- License: MIT / CC BY 4.0.
+
+## Proof of Work (Verify, Don't Trust)
+- Chaincode Labs BOSS Challenge (Completed): Signet wallet, Taproot 2-of-2 multisig (`OP_CHECKSIGADD`), 6-strategy Coin Selection, LND multi-hop routing & onion packet implementation.
+- Independent Bitcoin Mainnet Full Node: `761GB+` chain data verified locally, block height `902,873+`.
+- Podcast 《发现比特币》 #97 (2026-04-25, 50 min, YouTube / Spotify): Journey from Mar 12, 2020 liquidation to Bitcoin source code and open-source writing.
+- Research Notes: https://bhbtc.xyz/writing

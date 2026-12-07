@@ -30,7 +30,7 @@ function slugify(text: string): string {
 }
 
 export default function BlogPost() {
-  const [, params] = useRoute("/blog/:id");
+  const [, params] = useRoute("/writing/:id");
   const { theme } = useTheme();
   const post = blogPosts.find(p => p.id === params?.id);
   const articleRef = useRef<HTMLDivElement>(null);
@@ -66,16 +66,16 @@ export default function BlogPost() {
 
   if (!post) {
     return (
-      <div className="site-page">
+      <div className="editorial-page">
         <Navigation />
         <main className="flex flex-1 items-center justify-center px-4">
           <div className="max-w-md text-center">
             <h1 className="text-4xl font-black">文章未找到</h1>
             <p className="mt-4 text-muted-foreground">
-              抱歉，您访问的文章不存在
+              这篇研究笔记可能已经移动或尚未发布。
             </p>
             <Button className="mt-6 rounded-full" asChild>
-              <Link href="/blog">返回博客列表</Link>
+              <Link href="/writing">返回研究写作</Link>
             </Button>
           </div>
         </main>
@@ -94,7 +94,7 @@ export default function BlogPost() {
     .slice(0, 2);
 
   return (
-    <div className="site-page">
+    <div className="editorial-page">
       <Navigation />
 
       <main className="flex-1 overflow-hidden">
@@ -115,9 +115,9 @@ export default function BlogPost() {
                 className="mb-8 rounded-full"
                 asChild
               >
-                <Link href="/blog">
+                <Link href="/writing">
                   <ArrowLeft className="mr-2 h-4 w-4" />
-                  返回博客
+                  返回研究写作
                 </Link>
               </Button>
 
@@ -152,7 +152,7 @@ export default function BlogPost() {
                   <div>
                     <p className="font-black">{post.author.name}</p>
                     <p className="text-sm text-muted-foreground">
-                      比特币开发者 · 教育者
+                      Bitcoin research · Public writing
                     </p>
                   </div>
                 </div>
@@ -175,7 +175,7 @@ export default function BlogPost() {
         <section className="pb-20">
           <div className="container">
             <div className="flex justify-center gap-10">
-              <article className="w-full max-w-3xl rounded-[2rem] border border-border/60 bg-card/[0.82] p-6 shadow-2xl shadow-black/5 backdrop-blur md:p-9 dark:bg-white/[0.08]">
+              <article className="w-full max-w-3xl rounded-lg border border-border/60 bg-card/[0.82] p-6 shadow-2xl shadow-black/5 backdrop-blur md:p-9 dark:bg-white/[0.08]">
                 <div
                   ref={articleRef}
                   className={`prose prose-lg max-w-none ${
@@ -200,7 +200,7 @@ export default function BlogPost() {
                   </div>
                 </div>
 
-                <div className="mt-10 flex flex-col items-start justify-between gap-4 rounded-3xl border border-primary/20 bg-primary/[0.07] p-6 sm:flex-row sm:items-center">
+                <div className="mt-10 flex flex-col items-start justify-between gap-4 rounded-lg border border-primary/20 bg-primary/[0.07] p-6 sm:flex-row sm:items-center">
                   <div>
                     <p className="font-black">觉得有帮助？</p>
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -215,7 +215,7 @@ export default function BlogPost() {
 
               {tocItems.length > 0 && (
                 <aside className="hidden w-56 shrink-0 xl:block">
-                  <div className="sticky top-28 max-h-[calc(100vh-8rem)] overflow-y-auto rounded-3xl border border-border/60 bg-card/[0.72] p-4 backdrop-blur dark:bg-white/[0.08]">
+                  <div className="sticky top-28 max-h-[calc(100vh-8rem)] overflow-y-auto rounded-lg border border-border/60 bg-card/[0.72] p-4 backdrop-blur dark:bg-white/[0.08]">
                     <TableOfContents items={tocItems} />
                   </div>
                 </aside>
@@ -228,18 +228,18 @@ export default function BlogPost() {
           <section className="bg-card/35 py-20">
             <div className="container">
               <div className="mx-auto max-w-5xl">
-                <h2 className="mb-8 text-3xl font-black">相关文章</h2>
+                <h2 className="mb-8 text-3xl font-black">继续沿着这个问题读</h2>
                 <div className="grid gap-5 md:grid-cols-2">
                   {relatedPosts.map(relatedPost => (
                     <article
                       key={relatedPost.id}
-                      className="elevated-card rounded-3xl p-6"
+                      className="editorial-card rounded-lg p-6"
                     >
-                      <Badge variant="secondary" className="mb-4 rounded-full">
+                      <Badge variant="secondary" className="mb-4 rounded-md">
                         {relatedPost.category}
                       </Badge>
                       <h3 className="text-xl font-black leading-tight transition-colors hover:text-primary">
-                        <Link href={`/blog/${relatedPost.id}`}>
+                        <Link href={`/writing/${relatedPost.id}`}>
                           {relatedPost.title}
                         </Link>
                       </h3>
@@ -251,7 +251,7 @@ export default function BlogPost() {
                         className="mt-5 rounded-full px-0 text-primary hover:px-4"
                         asChild
                       >
-                        <Link href={`/blog/${relatedPost.id}`}>
+                        <Link href={`/writing/${relatedPost.id}`}>
                           继续阅读
                           <ArrowRight className="ml-2 h-4 w-4" />
                         </Link>

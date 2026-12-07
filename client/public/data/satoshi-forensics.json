@@ -1,0 +1,361 @@
+{
+  "generatedAt": "2026-12-07T14:54:57Z",
+  "verifiedCount": 581,
+  "breakdown": {
+    "bitcointalk": 539,
+    "p2pfoundation": 3,
+    "email": 39
+  },
+  "disputedOutlier": {
+    "id": "p2p-post14",
+    "timestampUtc": "2014-03-07T01:17:00Z",
+    "excerpt": "I am not Dorian Nakamoto.",
+    "reasonEn": "Posted 3.2 years after Satoshi's Dec 2010 departure on a P2P Foundation account later suspected of compromise; excluded from 2008–2010 baseline statistics.",
+    "reasonZh": "发布于中本聪 2010 年 12 月淡出后 3.2 年，对应 P2P Foundation 账号后来存在争议，因此从 2008–2010 基准统计中单独隔离。"
+  },
+  "hourlyUtc": [
+    {
+      "hour": 0,
+      "count": 32,
+      "sampleIds": [
+        "topic1013-msg12341",
+        "topic1013-msg12342",
+        "topic1322-msg14787",
+        "topic1327-msg14788",
+        "topic18-msg174",
+        "topic199-msg1787"
+      ]
+    },
+    {
+      "hour": 1,
+      "count": 25,
+      "sampleIds": [
+        "email-3",
+        "email-11",
+        "topic1007-msg12262",
+        "topic151-msg15176",
+        "topic25-msg159",
+        "topic28-msg160"
+      ]
+    },
+    {
+      "hour": 2,
+      "count": 17,
+      "sampleIds": [
+        "topic532-msg6306",
+        "email-18",
+        "email-69",
+        "topic112-msg1143",
+        "topic199-msg1760",
+        "topic295-msg3350"
+      ]
+    },
+    {
+      "hour": 3,
+      "count": 11,
+      "sampleIds": [
+        "email-12",
+        "topic149-msg1653",
+        "topic242-msg2078",
+        "topic246-msg2077",
+        "topic43-msg5990",
+        "topic48-msg316"
+      ]
+    },
+    {
+      "hour": 4,
+      "count": 10,
+      "sampleIds": [
+        "email-25",
+        "topic197-msg1656",
+        "topic199-msg1654",
+        "topic461-msg4169",
+        "topic555-msg5450",
+        "topic59-msg414"
+      ]
+    },
+    {
+      "hour": 5,
+      "count": 3,
+      "sampleIds": [
+        "topic461-msg4646",
+        "topic55-msg481",
+        "topic57-msg415"
+      ]
+    },
+    {
+      "hour": 6,
+      "count": 5,
+      "sampleIds": [
+        "email-58",
+        "email-60",
+        "topic43-msg346",
+        "topic48-msg327",
+        "topic63-msg482"
+      ]
+    },
+    {
+      "hour": 7,
+      "count": 0,
+      "sampleIds": []
+    },
+    {
+      "hour": 8,
+      "count": 0,
+      "sampleIds": []
+    },
+    {
+      "hour": 9,
+      "count": 1,
+      "sampleIds": [
+        "topic1735-msg26999"
+      ]
+    },
+    {
+      "hour": 10,
+      "count": 0,
+      "sampleIds": []
+    },
+    {
+      "hour": 11,
+      "count": 0,
+      "sampleIds": []
+    },
+    {
+      "hour": 12,
+      "count": 3,
+      "sampleIds": [
+        "topic217-msg1827",
+        "topic240-msg2132",
+        "topic823-msg9734"
+      ]
+    },
+    {
+      "hour": 13,
+      "count": 5,
+      "sampleIds": [
+        "topic202-msg2133",
+        "topic1790-msg29159",
+        "topic218-msg1828",
+        "topic2208-msg29165",
+        "topic820-msg9736"
+      ]
+    },
+    {
+      "hour": 14,
+      "count": 14,
+      "sampleIds": [
+        "topic151-msg1269",
+        "topic199-msg1769",
+        "topic215-msg1797",
+        "topic2162-msg28533",
+        "topic296-msg3495",
+        "topic326-msg3157"
+      ]
+    },
+    {
+      "hour": 15,
+      "count": 19,
+      "sampleIds": [
+        "topic48-msg329",
+        "email-40",
+        "topic151-msg15660",
+        "topic199-msg1800",
+        "topic199-msg1834",
+        "topic2162-msg28549"
+      ]
+    },
+    {
+      "hour": 16,
+      "count": 52,
+      "sampleIds": [
+        "email-5",
+        "topic360-msg3520",
+        "email-16",
+        "email-35",
+        "email-48",
+        "email-53"
+      ]
+    },
+    {
+      "hour": 17,
+      "count": 68,
+      "sampleIds": [
+        "topic198-msg1647",
+        "email-29",
+        "email-41",
+        "email-51",
+        "topic1013-msg12368",
+        "topic1023-msg13201"
+      ]
+    },
+    {
+      "hour": 18,
+      "count": 72,
+      "sampleIds": [
+        "email-1",
+        "topic2228-msg29479",
+        "email-10",
+        "email-23",
+        "email-27",
+        "email-46"
+      ]
+    },
+    {
+      "hour": 19,
+      "count": 46,
+      "sampleIds": [
+        "email-33",
+        "topic1347-msg15366",
+        "topic571-msg5724",
+        "email-49",
+        "email-67",
+        "topic1063-msg13211"
+      ]
+    },
+    {
+      "hour": 20,
+      "count": 46,
+      "sampleIds": [
+        "email-61",
+        "topic191-msg1585",
+        "topic823-msg9530",
+        "email-44",
+        "email-8",
+        "p2p-post7"
+      ]
+    },
+    {
+      "hour": 21,
+      "count": 56,
+      "sampleIds": [
+        "topic286-msg2947",
+        "topic823-msg9548",
+        "email-59",
+        "topic1048-msg13219",
+        "topic129-msg1131",
+        "topic130-msg1130"
+      ]
+    },
+    {
+      "hour": 22,
+      "count": 52,
+      "sampleIds": [
+        "p2p-post1",
+        "topic571-msg5778",
+        "email-19",
+        "email-22",
+        "email-43",
+        "email-45"
+      ]
+    },
+    {
+      "hour": 23,
+      "count": 44,
+      "sampleIds": [
+        "topic2216-msg29280",
+        "email-55",
+        "email-62",
+        "topic101-msg1134",
+        "topic1268-msg15741",
+        "topic1327-msg15167"
+      ]
+    }
+  ],
+  "silenceWindowUtc": {
+    "startHour": 7,
+    "endHour": 11
+  },
+  "sleepBreach": {
+    "id": "topic1735-msg26999",
+    "timestampUtc": "2010-12-05T09:08:08Z",
+    "timestampBeijing": "2010-12-05 17:08 +08:00",
+    "threadTitle": "Re: Wikileaks contact info?",
+    "quote": "No, don't \"bring it on\". The project needs to grow gradually so the software can be strengthened along the way. I make this appeal to WikiLeaks not to try to use Bitcoin.",
+    "challengerAuthor": "RHorning",
+    "challengerQuote": "Basically, bring it on. Let's encourage Wikileaks to use Bitcoins and I'm willing to face any risk or fallout from that act.",
+    "daysBeforeFinalPost": 7,
+    "finalPostId": "topic2228-msg29479",
+    "finalPostUtc": "2010-12-12T18:22:33Z",
+    "sourceUrl": "https://bitcointalk.org/index.php?topic=1735.msg26999#msg26999"
+  },
+  "stylometry": {
+    "doubleSpace": {
+      "satoshiForum": {
+        "doubleCount": 1508,
+        "singleCount": 70,
+        "percent": 95.6
+      },
+      "satoshiEmail": {
+        "doubleCount": 233,
+        "singleCount": 11,
+        "percent": 95.5
+      },
+      "earlyPeers": {
+        "doubleCount": 2237,
+        "singleCount": 5093,
+        "percent": 30.5
+      }
+    },
+    "spellingLedger": [
+      {
+        "uk": "neighbour",
+        "ukCount": 5,
+        "us": "neighbor",
+        "usCount": 0,
+        "noteEn": "100% British spelling across networking discussions.",
+        "noteZh": "网络节点讨论中全部采用英式拼写。"
+      },
+      {
+        "uk": "grey",
+        "ukCount": 3,
+        "us": "gray",
+        "usCount": 0,
+        "noteEn": "Consistent UK spelling for UI state descriptions.",
+        "noteZh": "界面状态描述中稳定使用英式拼写。"
+      },
+      {
+        "uk": "favour",
+        "ukCount": 1,
+        "us": "favor",
+        "usCount": 0
+      },
+      {
+        "uk": "analyse",
+        "ukCount": 1,
+        "us": "analyze",
+        "usCount": 0
+      },
+      {
+        "uk": "defence",
+        "ukCount": 1,
+        "us": "defense",
+        "usCount": 0
+      },
+      {
+        "uk": "bloody",
+        "ukCount": 1,
+        "us": "damn",
+        "usCount": 1,
+        "noteEn": "British colloquialism (\"bloody hard\") alongside neutral prose.",
+        "noteZh": "出现典型英式口语 \"bloody hard\"。"
+      },
+      {
+        "uk": "colour",
+        "ukCount": 2,
+        "us": "color",
+        "usCount": 4,
+        "noteEn": "Genuine UK + US mix: American form appears in CSS/UI and prose.",
+        "noteZh": "真实呈现英美混用，美式拼写同时出现在界面与正文中。"
+      },
+      {
+        "uk": "catalogue",
+        "ukCount": 0,
+        "us": "catalog",
+        "usCount": 6,
+        "noteEn": "All US instances reference poedit / gettext translation catalog UI.",
+        "noteZh": "美式拼写均出现在引用 poedit 翻译目录菜单的语境中。"
+      }
+    ]
+  }
+}

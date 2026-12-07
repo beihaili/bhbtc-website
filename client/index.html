@@ -1,44 +1,76 @@
 <!doctype html>
-<html lang="zh-CN">
-
+<html lang="zh-CN" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1" />
-    <title>北海 - 比特币与 Web3</title>
-    <meta name="description" content="北海 (bhbtc) — 比特币开发者、教育者。参与 Chaincode Labs BOSS Challenge，死磕 Bitcoin Core 底层协议。用开源写作让更多人读懂比特币。" />
-    <meta name="author" content="北海 bhbtc" />
-    <link rel="canonical" href="https://bhbtc.xyz" />
+      content="width=device-width, initial-scale=1.0, maximum-scale=5"
+    />
+    <title>北海 @bhbtc1337 · Bitcoin Archive &amp; Protocol Workstation</title>
+    <meta
+      name="description"
+      content="北海 (@bhbtc1337 / GitHub beihaili) 的比特币交互式档案与协议工作站：sats4tokens 协议工作台、2008–2010 中本聪原档与时区法医、184B 溢出战情室、《比特币那些事儿》39 章通史与 AI 可读知识层。"
+    />
+    <meta name="author" content="北海 (@bhbtc1337)" />
+    <meta name="theme-color" content="#0F141C" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href="https://bhbtc.xyz/" />
+    <link
+      rel="alternate"
+      type="text/plain"
+      title="LLMs Machine Index"
+      href="/llms.txt"
+    />
+    <link
+      rel="alternate"
+      type="application/json"
+      title="AI Profile Manifest"
+      href="/ai/profile.json"
+    />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="北海 bhbtc" />
-    <meta property="og:title" content="北海 - 比特币与 Web3" />
-    <meta property="og:description" content="币本位 · 比特币开发者 · 教育者。从 Bitcoin Holder 进化为 Bitcoin Contributor。" />
-    <meta property="og:url" content="https://bhbtc.xyz" />
-    <meta property="og:image" content="https://bhbtc.xyz/images/profile-avatar.png" />
+    <meta property="og:site_name" content="bhbtc.xyz · @bhbtc1337" />
+    <meta
+      property="og:title"
+      content="北海 @bhbtc1337 · Bitcoin Archive &amp; Protocol Workstation"
+    />
+    <meta
+      property="og:description"
+      content="sats4tokens 协议工作台、2008–2010 中本聪原档检索与时区法医、184B 溢出战情室、39 章比特币通史与 6 工具只读 MCP 知识层。Agent 可直接读取 /llms.txt。"
+    />
+    <meta property="og:url" content="https://bhbtc.xyz/" />
+    <meta property="og:image" content="https://bhbtc.xyz/og/site-og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta property="og:locale" content="zh_CN" />
+    <meta property="og:locale:alternate" content="en_US" />
 
-    <!-- Twitter Card -->
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="北海 - 比特币与 Web3" />
-    <meta name="twitter:description" content="币本位 · 比特币开发者 · 教育者。从 Bitcoin Holder 进化为 Bitcoin Contributor。" />
-    <meta name="twitter:image" content="https://bhbtc.xyz/images/profile-avatar.png" />
+    <!-- X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@bhbtc1337" />
+    <meta name="twitter:creator" content="@bhbtc1337" />
+    <meta
+      name="twitter:title"
+      content="北海 @bhbtc1337 · Bitcoin Archive &amp; Protocol Workstation"
+    />
+    <meta
+      name="twitter:description"
+      content="sats4tokens sandbox, 2008–2010 Satoshi archive &amp; forensics lab, Aug 15 2010 184B overflow war room, 39-chapter Bitcoin chronicle, and llms.txt / MCP workstation."
+    />
+    <meta name="twitter:image" content="https://bhbtc.xyz/og/site-og.png" />
 
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
   </head>
 
-  <body>
+  <body class="bg-[#0F141C] text-[#E6EDF3] antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <script
-      defer
-      src="%VITE_ANALYTICS_ENDPOINT%/umami"
-      data-website-id="%VITE_ANALYTICS_WEBSITE_ID%"></script>
   </body>
-
 </html>
