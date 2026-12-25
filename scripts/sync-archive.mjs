@@ -12,14 +12,21 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 
-const DEFAULT_SOURCE_DIR =
-  "/Users/beihai/code/Bitcoin/bitcoinstory/Stories-about-Bitcoin/资料";
+const DEFAULT_SOURCE_DIR = path.join(
+  os.homedir(),
+  "code",
+  "Bitcoin",
+  "bitcoinstory",
+  "Stories-about-Bitcoin",
+  "资料"
+);
 const SOURCE_DIR = process.env.SATOSHI_ARCHIVE_SOURCE_DIR || DEFAULT_SOURCE_DIR;
 const DATA_DIR = path.join(REPO_ROOT, "client", "public", "data");
 
