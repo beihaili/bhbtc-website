@@ -96,8 +96,8 @@ export default function Contact() {
         )}&body=${encodeURIComponent(
           `来自: ${formData.name} (${formData.email})\n\n${formData.message}`
         )}`;
-        window.open(mailto, "_blank");
-        toast.success("已打开邮件客户端，请发送邮件。");
+        window.location.href = mailto;
+        toast.success("已尝试打开邮件客户端，请发送邮件。");
         setIsSubmitting(false);
         return;
       }

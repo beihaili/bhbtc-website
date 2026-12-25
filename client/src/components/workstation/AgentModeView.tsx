@@ -245,7 +245,7 @@ export function AgentModeView() {
               </button>
             </div>
 
-            <span className="font-mono text-[11px] text-[#64748B]">
+            <span className="font-mono text-[11px] text-[#8B9BB4]">
               {activeTab === "llms"
                 ? "text/plain; charset=utf-8"
                 : activeTab === "profile"

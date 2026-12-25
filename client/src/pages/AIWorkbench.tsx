@@ -166,13 +166,15 @@ function WorkflowStrip() {
 
 function CoverPreview({ post }: { post: AiContentPost }) {
   const primaryImage = post.coverImage ?? post.images?.[0]?.src;
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
-  if (primaryImage) {
+  if (primaryImage && failedSrc !== primaryImage) {
     return (
       <img
         src={primaryImage}
         alt={post.coverAlt ?? post.xhsTitle}
         className="aspect-[3/4] w-full rounded-lg object-cover"
+        onError={() => setFailedSrc(primaryImage)}
       />
     );
   }
@@ -227,7 +229,7 @@ function ImageGallery({ post }: { post: AiContentPost }) {
                 className="h-9 justify-center gap-2 rounded-md"
                 asChild
               >
-                <a href={image.src} target="_blank" rel="noreferrer">
+                <a href={image.src} target="_blank" rel="noopener noreferrer">
                   <LinkIcon className="h-4 w-4" />
                   原图
                 </a>
@@ -382,7 +384,7 @@ function DetailPanel({ post }: { post: AiContentPost }) {
           className="mt-2 h-9 w-full justify-center gap-2 rounded-md"
           asChild
         >
-          <a href={post.sourceUrl} target="_blank" rel="noreferrer">
+          <a href={post.sourceUrl} target="_blank" rel="noopener noreferrer">
             <LinkIcon className="h-4 w-4" />
             打开原文
           </a>

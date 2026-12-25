@@ -1,6 +1,12 @@
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { Github, Sun, Moon, Menu } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import { motion, AnimatePresence } from "framer-motion";
@@ -144,6 +150,10 @@ export default function Navigation() {
                 </Button>
               </SheetTrigger>
               <SheetContent side="right" className="w-64 pt-12">
+                <SheetTitle className="sr-only">站点导航</SheetTitle>
+                <SheetDescription className="sr-only">
+                  切换工作站、研究写作、开源项目、关于与联系页面
+                </SheetDescription>
                 <div className="flex flex-col gap-1">
                   {navItems.map(item => (
                     <Link key={item.path} href={item.path}>

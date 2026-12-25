@@ -22,11 +22,28 @@ const BTC_ADDRESS = "12eS2k1frjtBYbCyLQR7GUmSrayko3S4L2";
 export default function BTCDonation() {
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(BTC_ADDRESS);
-    setCopied(true);
-    toast.success("BTC 地址已复制");
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(BTC_ADDRESS);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = BTC_ADDRESS;
+        textarea.setAttribute("readonly", "true");
+        textarea.style.position = "fixed";
+        textarea.style.left = "-9999px";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(textarea);
+        if (!ok) throw new Error("copy failed");
+      }
+      setCopied(true);
+      toast.success("BTC 地址已复制");
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("复制失败，请长按或手动复制地址");
+    }
   };
 
   return (

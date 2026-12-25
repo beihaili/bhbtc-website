@@ -416,7 +416,7 @@ export function Sats4TokensWorkbench({ lang }: Sats4TokensWorkbenchProps) {
                         <GitBranch className="h-3 w-3" />
                         <span>{track.badge}</span>
                       </span>
-                      <span className="font-mono text-[11px] text-[#6E7D94]">
+                      <span className="font-mono text-[11px] text-[#8B9BB4]">
                         {track.status[lang]}
                       </span>
                     </div>
@@ -515,7 +515,7 @@ export function Sats4TokensWorkbench({ lang }: Sats4TokensWorkbenchProps) {
                   </div>
 
                   <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
-                    <span className="text-[#6E7D94]">STEP</span>
+                    <span className="text-[#8B9BB4]">STEP</span>
                     <span className="rounded border border-[#2B374A] bg-[#0F141C] px-2 py-0.5 text-[#F9BA56]">
                       0{flowStep + 1} / 04
                     </span>
@@ -560,7 +560,7 @@ export function Sats4TokensWorkbench({ lang }: Sats4TokensWorkbenchProps) {
                         className={`min-w-0 rounded-md border p-3 text-left transition-all duration-200 ${borderClass}`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[11px] font-semibold tabular-nums text-[#6E7D94]">
+                          <span className="font-mono text-[11px] font-semibold tabular-nums text-[#8B9BB4]">
                             {step.index}
                           </span>
                           <span
@@ -587,7 +587,7 @@ export function Sats4TokensWorkbench({ lang }: Sats4TokensWorkbenchProps) {
                       <Terminal className="h-3.5 w-3.5 text-[#F7931A]" />
                       <span>{t.wireTitle}</span>
                     </div>
-                    <span className="font-mono text-[11px] text-[#6E7D94]">
+                    <span className="font-mono text-[11px] text-[#8B9BB4]">
                       {currentFlow.statusTag}
                     </span>
                   </div>
@@ -668,7 +668,7 @@ export function Sats4TokensWorkbench({ lang }: Sats4TokensWorkbenchProps) {
                   {activeSetup.secondaryCommand && (
                     <div className="mt-2.5 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] text-[#6E7D94]">
+                        <span className="font-mono text-[11px] text-[#8B9BB4]">
                           {activeSetup.secondaryLabel?.[lang]}
                         </span>
                         <button
@@ -935,7 +935,7 @@ export function Sats4TokensWorkbench({ lang }: Sats4TokensWorkbenchProps) {
                         className={`min-w-0 rounded-md border p-3 transition-all duration-200 ${cardStyle}`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <span className="font-mono text-[11px] font-semibold tabular-nums text-[#6E7D94]">
+                          <span className="font-mono text-[11px] font-semibold tabular-nums text-[#8B9BB4]">
                             0{step.stepNumber}
                           </span>
                           <div className="flex flex-wrap items-center gap-1">
@@ -946,7 +946,7 @@ export function Sats4TokensWorkbench({ lang }: Sats4TokensWorkbenchProps) {
                                     ? "border-red-500/70 bg-red-500/20 text-red-200"
                                     : isSelectedCrashNode
                                       ? "border-red-500/40 bg-red-500/10 text-red-300"
-                                      : "border-[#2B374A] bg-[#161D29] text-[#6E7D94]"
+                                      : "border-[#2B374A] bg-[#161D29] text-[#8B9BB4]"
                                 }`}
                               >
                                 {hitSigkillHere
@@ -979,13 +979,13 @@ export function Sats4TokensWorkbench({ lang }: Sats4TokensWorkbenchProps) {
                       <span className="font-mono text-[11px] text-[#9BA8BC]">
                         {t.terminalTitle}
                       </span>
-                      <span className="font-mono text-[11px] text-[#6E7D94]">
+                      <span className="font-mono text-[11px] text-[#8B9BB4]">
                         {rail} · {crashPoint}
                       </span>
                     </div>
                     <div className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed">
                       {crashLogLines.length === 0 ? (
-                        <p className="text-[#6E7D94]">{t.idleCrashHint}</p>
+                        <p className="text-[#8B9BB4]">{t.idleCrashHint}</p>
                       ) : (
                         <div className="space-y-1">
                           {crashLogLines.map((line, i) => {
@@ -1018,7 +1018,7 @@ export function Sats4TokensWorkbench({ lang }: Sats4TokensWorkbenchProps) {
                         <FileCode2 className="h-3.5 w-3.5 text-[#F7931A]" />
                         <span>{t.ledgerTitle}</span>
                       </span>
-                      <span className="font-mono text-[10px] text-[#6E7D94]">
+                      <span className="font-mono text-[10px] text-[#8B9BB4]">
                         SETTLING -&gt; NUT-09 -&gt; PAID
                       </span>
                     </div>
@@ -1068,7 +1068,7 @@ export function Sats4TokensWorkbench({ lang }: Sats4TokensWorkbenchProps) {
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[540px] border-collapse text-left text-xs">
                       <thead>
-                        <tr className="border-b border-[#2B374A] bg-[#0A0E14] font-mono text-[10px] uppercase tracking-wider text-[#6E7D94]">
+                        <tr className="border-b border-[#2B374A] bg-[#0A0E14] font-mono text-[10px] uppercase tracking-wider text-[#8B9BB4]">
                           <th className="px-3 py-2">#</th>
                           <th className="px-3 py-2">{t.colFacts}</th>
                           <th className="px-3 py-2">{t.colAction}</th>
@@ -1099,7 +1099,7 @@ export function Sats4TokensWorkbench({ lang }: Sats4TokensWorkbenchProps) {
                                   : "hover:bg-[#161D29]/60"
                               }`}
                             >
-                              <td className="px-3 py-2 font-mono text-[11px] tabular-nums text-[#6E7D94]">
+                              <td className="px-3 py-2 font-mono text-[11px] tabular-nums text-[#8B9BB4]">
                                 {row.row}
                               </td>
                               <td className="px-3 py-2 text-[#E6EDF3]">

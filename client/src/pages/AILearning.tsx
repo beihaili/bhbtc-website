@@ -50,13 +50,15 @@ const copyToClipboard = async (label: string, text: string) => {
 
 function PublicCover({ post }: { post: AiContentPost }) {
   const image = getPostImages(post)[0];
+  const [failed, setFailed] = useState(false);
 
-  if (image) {
+  if (image && !failed) {
     return (
       <img
         src={image.src}
         alt={image.alt}
         className="aspect-[3/4] w-full rounded-md object-cover"
+        onError={() => setFailed(true)}
       />
     );
   }
@@ -156,7 +158,7 @@ function PromptCard({ post }: { post: AiContentPost }) {
                 className="h-9 gap-2 rounded-md"
                 asChild
               >
-                <a href={post.sourceUrl} target="_blank" rel="noreferrer">
+                <a href={post.sourceUrl} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="h-4 w-4" />
                   小红书原文
                 </a>
@@ -169,7 +171,7 @@ function PromptCard({ post }: { post: AiContentPost }) {
                 className="h-9 gap-2 rounded-md"
                 asChild
               >
-                <a href={images[0].src} target="_blank" rel="noreferrer">
+                <a href={images[0].src} target="_blank" rel="noopener noreferrer">
                   <ImageIcon className="h-4 w-4" />
                   效果图
                 </a>
