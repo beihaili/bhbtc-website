@@ -112,6 +112,13 @@ const EMOTICON_MAP = {
 const KNOWN_HTML_TAG_RE =
   /<\/?(?:div|br|p|a|ul|ol|li|img|b|i|strong|em|del|span|tt|hr|sub|sup|table|thead|tbody|tr|td|th|blockquote|pre|code)\b[^>]*>/gi;
 
+function safeFromCodePoint(cp, rawMatch) {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) {
+    return rawMatch;
+  }
+  return String.fromCodePoint(cp);
+}
+
 function decodeHtmlEntities(input) {
   return input
     .replace(/&nbsp;/gi, " ")
@@ -121,9 +128,9 @@ function decodeHtmlEntities(input) {
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&amp;/gi, "&")
-    .replace(/&#(\d+);/g, (_, num) => String.fromCodePoint(Number(num)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) =>
-      String.fromCodePoint(parseInt(hex, 16))
+    .replace(/&#(\d+);/g, (m, num) => safeFromCodePoint(Number(num), m))
+    .replace(/&#x([0-9a-f]+);/gi, (m, hex) =>
+      safeFromCodePoint(parseInt(hex, 16), m)
     );
 }
 

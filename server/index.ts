@@ -9,7 +9,8 @@ const __dirname = path.dirname(__filename);
 
 const SAFE_QUOTE_ID_RE = /^[a-zA-Z0-9-]+$/;
 const DOT_SEGMENT_RE = /(?:^|\/)\.\.?(?:\/|$)/;
-const MISSING_STATIC_ASSET_RE = /^\/(?:ai|data|q|og|assets|images)(?:\/.*)?$/;
+const HIDDEN_DOTFILE_RE = /(?:^|\/)\.[^/]+/;
+const MISSING_STATIC_ASSET_RE = /^\/(?:ai|data|q|og|assets|images)(?:\/.*)?$/i;
 
 const DEFAULT_CSP = [
   "default-src 'self'",
@@ -39,30 +40,40 @@ function hasTraversalOrInvalidEncoding(rawPath: string): {
   invalidEncoding: boolean;
   traversal: boolean;
 } {
-  if (rawPath.includes("\0") || rawPath.includes("\\")) {
+  const isSuspicious = (p: string): boolean =>
+    p.includes("\0") ||
+    p.includes("\\") ||
+    p.startsWith("//") ||
+    DOT_SEGMENT_RE.test(p) ||
+    HIDDEN_DOTFILE_RE.test(p);
+
+  if (isSuspicious(rawPath)) {
     return { invalidEncoding: false, traversal: true };
   }
-  if (DOT_SEGMENT_RE.test(rawPath)) {
-    return { invalidEncoding: false, traversal: true };
+
+  let current = rawPath;
+  for (let i = 0; i < 4; i += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return { invalidEncoding: true, traversal: false };
+    }
+    if (isSuspicious(next)) {
+      return { invalidEncoding: false, traversal: true };
+    }
+    if (next === current) {
+      break;
+    }
+    current = next;
   }
-  let decoded = rawPath;
-  try {
-    decoded = decodeURIComponent(rawPath);
-  } catch {
-    return { invalidEncoding: true, traversal: false };
-  }
-  if (
-    decoded.includes("\0") ||
-    decoded.includes("\\") ||
-    DOT_SEGMENT_RE.test(decoded)
-  ) {
-    return { invalidEncoding: false, traversal: true };
-  }
+
   return { invalidEncoding: false, traversal: false };
 }
 
 export function createApp(staticPath: string) {
   const app = express();
+  app.disable("x-powered-by");
   const resolvedStaticPath = path.resolve(staticPath);
 
   // Baseline security headers matching vercel.json
@@ -71,6 +82,16 @@ export function createApp(staticPath: string) {
     res.setHeader("X-Frame-Options", "SAMEORIGIN");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    const forwardedProto = String(req.headers["x-forwarded-proto"] || "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    if (req.secure || forwardedProto === "https") {
+      res.setHeader(
+        "Strict-Transport-Security",
+        "max-age=31536000; includeSubDomains"
+      );
+    }
     res.setHeader(
       "Content-Security-Policy",
       req.path === "/q" || req.path.startsWith("/q/")
@@ -80,8 +101,18 @@ export function createApp(staticPath: string) {
     next();
   });
 
-  // Reject encoded dot-segments, backslashes, and null bytes before static middleware resolves them
+  // Reject encoded/double-encoded dot-segments, protocol-relative //, dotfiles, backslashes, and null bytes
   app.use((req, res, next) => {
+    const rawUrlPath = (req.originalUrl || req.url || req.path).split("?", 1)[0];
+    const rawCheck = hasTraversalOrInvalidEncoding(rawUrlPath);
+    if (rawCheck.invalidEncoding) {
+      res.status(400).type("text/plain; charset=utf-8").send("Bad Request");
+      return;
+    }
+    if (rawCheck.traversal) {
+      res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+      return;
+    }
     const check = hasTraversalOrInvalidEncoding(req.path);
     if (check.invalidEncoding) {
       res.status(400).type("text/plain; charset=utf-8").send("Bad Request");
@@ -96,22 +127,34 @@ export function createApp(staticPath: string) {
 
   // Explicitly serve static /q/<id> pre-rendered OG quote pages without directory 301 redirects
   app.get("/q/:id", (req, res) => {
+    // Enforce exact lowercase /q/ prefix so CSP parity matches QUOTE_REDIRECT_CSP
+    if (!req.path.startsWith("/q/")) {
+      res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+      return;
+    }
     const quoteId = req.params.id;
     if (!SAFE_QUOTE_ID_RE.test(quoteId)) {
       res.status(404).type("text/plain; charset=utf-8").send("Not Found");
       return;
     }
-    const quoteHtmlPath = path.resolve(
-      resolvedStaticPath,
-      "q",
-      quoteId,
-      "index.html"
-    );
-    const qRoot = `${path.resolve(resolvedStaticPath, "q")}${path.sep}`;
+    const qDir = path.resolve(resolvedStaticPath, "q");
+    const quoteHtmlPath = path.resolve(qDir, quoteId, "index.html");
+    const qRoot = `${qDir}${path.sep}`;
     if (quoteHtmlPath.startsWith(qRoot) && fs.existsSync(quoteHtmlPath)) {
-      res.setHeader("Content-Type", "text/html; charset=utf-8");
-      res.sendFile(quoteHtmlPath);
-      return;
+      try {
+        const realQRoot = `${fs.realpathSync(qDir)}${path.sep}`;
+        const realQuotePath = fs.realpathSync(quoteHtmlPath);
+        if (
+          realQuotePath.startsWith(realQRoot) &&
+          fs.statSync(realQuotePath).isFile()
+        ) {
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.sendFile(realQuotePath);
+          return;
+        }
+      } catch {
+        // Broken symlink or inaccessible target -> 404
+      }
     }
     res.status(404).type("text/plain; charset=utf-8").send("Not Found");
   });
@@ -120,6 +163,7 @@ export function createApp(staticPath: string) {
   app.use(
     express.static(resolvedStaticPath, {
       redirect: false,
+      dotfiles: "deny",
       setHeaders(res, filePath) {
         if (filePath.endsWith("llms.txt")) {
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
@@ -171,12 +215,13 @@ export function createApp(staticPath: string) {
         next();
         return;
       }
+      const lowerPath = req.path.toLowerCase();
       if (
         !MISSING_STATIC_ASSET_RE.test(req.path) &&
-        req.path !== "/llms.txt" &&
-        req.path !== "/robots.txt" &&
-        req.path !== "/sitemap.xml" &&
-        req.path !== "/favicon.svg"
+        lowerPath !== "/llms.txt" &&
+        lowerPath !== "/robots.txt" &&
+        lowerPath !== "/sitemap.xml" &&
+        lowerPath !== "/favicon.svg"
       ) {
         next();
         return;

@@ -480,13 +480,37 @@ function buildSiteOgCardHtml(stats) {
 </html>`;
 }
 
+const SAFE_QUOTE_ID_RE = /^[a-zA-Z0-9-]+$/;
+
+function assertSafeQuoteId(id) {
+  if (typeof id !== "string" || !SAFE_QUOTE_ID_RE.test(id)) {
+    throw new Error(`Invalid quote entry id: ${String(id)}`);
+  }
+  return id;
+}
+
+function sanitizeHttpSourceUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ""));
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch {
+    // fall through
+  }
+  return `${SITE_ORIGIN}/#archive`;
+}
+
 function buildQuoteStaticHtmlPage(entry) {
+  const safeId = assertSafeQuoteId(entry.id);
+  const safeSourceUrl = sanitizeHttpSourceUrl(entry.sourceUrl);
   const excerpt = extractBestExcerpt(entry, 190);
-  const canonicalUrl = `${SITE_ORIGIN}/q/${entry.id}`;
-  const ogImageUrl = `${SITE_ORIGIN}/og/q/${entry.id}.png`;
-  const redirectTarget = `/#archive?id=${encodeURIComponent(entry.id)}`;
+  const canonicalUrl = `${SITE_ORIGIN}/q/${safeId}`;
+  const ogImageUrl = `${SITE_ORIGIN}/og/q/${safeId}.png`;
+  const redirectTarget = `/#archive?id=${encodeURIComponent(safeId)}`;
+  const safeRedirectJs = JSON.stringify(redirectTarget).replace(/</g, "\\u003c");
   const title = `${entry.author} (${entry.timestampUtc.slice(0, 10)}) — ${entry.threadTitle} | bhbtc.xyz`;
-  const description = `"${excerpt}" — ${entry.timestampBeijing} (${entry.id}) · 2008–2010 Satoshi Primary Source Archive`;
+  const description = `"${excerpt}" — ${entry.timestampBeijing} (${safeId}) · 2008–2010 Satoshi Primary Source Archive`;
 
   return `<!doctype html>
 <html lang="en">
@@ -514,17 +538,17 @@ function buildQuoteStaticHtmlPage(entry) {
   <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}" />
 
   <meta http-equiv="refresh" content="0;url=${escapeHtml(redirectTarget)}" />
-  <script>window.location.replace(${JSON.stringify(redirectTarget)});</script>
+  <script>window.location.replace(${safeRedirectJs});</script>
 </head>
 <body style="margin:0;padding:32px;background:#0F141C;color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;line-height:1.6;">
   <main style="max-width:760px;margin:0 auto;background:#161D29;border:1px solid #2B374A;border-top:4px solid #F7931A;border-radius:12px;padding:28px;">
-    <p style="font-family:monospace;font-size:13px;color:#F9BA56;margin:0 0 8px;">${escapeHtml(entry.author)} · ${escapeHtml(entry.timestampBeijing)} · #${escapeHtml(entry.id)}</p>
+    <p style="font-family:monospace;font-size:13px;color:#F9BA56;margin:0 0 8px;">${escapeHtml(entry.author)} · ${escapeHtml(entry.timestampBeijing)} · #${escapeHtml(safeId)}</p>
     <h1 style="font-size:22px;margin:0 0 16px;">${escapeHtml(entry.threadTitle)}</h1>
     <blockquote style="margin:0 0 20px;padding:14px 18px;border-left:3px solid #F9BA56;background:#0F141C;color:#FFF7E8;">${escapeHtml(excerpt)}</blockquote>
     <p style="font-size:14px;margin:0;">
       <a href="${escapeHtml(redirectTarget)}" style="color:#F7931A;">Open in Satoshi Archive Workstation →</a>
       &nbsp;·&nbsp;
-      <a href="${escapeHtml(entry.sourceUrl)}" rel="noopener noreferrer" style="color:#94A3B8;">Original Source</a>
+      <a href="${escapeHtml(safeSourceUrl)}" rel="noopener noreferrer" style="color:#94A3B8;">Original Source</a>
     </p>
   </main>
 </body>
@@ -741,8 +765,9 @@ async function main() {
 
     // 2. Per-quote 1200x630 PNG OG cards + static /q/<id>/index.html pages
     for (const entry of ogEntries) {
-      const pngPath = path.join(OG_QUOTES_DIR, `${entry.id}.png`);
-      const htmlPath = path.join(Q_PAGES_DIR, entry.id, "index.html");
+      const safeId = assertSafeQuoteId(entry.id);
+      const pngPath = path.join(OG_QUOTES_DIR, `${safeId}.png`);
+      const htmlPath = path.join(Q_PAGES_DIR, safeId, "index.html");
 
       await browser.renderHtmlToPng(buildQuoteOgCardHtml(entry), pngPath);
       fs.mkdirSync(path.dirname(htmlPath), { recursive: true });

@@ -34,11 +34,36 @@ function buildSafeRehypePlugins(): RehypePlugins {
 
 export const SAFE_MARKDOWN_REHYPE_PLUGINS = buildSafeRehypePlugins();
 
+const SAFE_URL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+
+export function sanitizeMarkdownHref(rawHref?: string): string | undefined {
+  if (typeof rawHref !== "string") return undefined;
+  const trimmed = rawHref.trim();
+  if (!trimmed) return undefined;
+  // Reject ASCII control characters, null bytes, or backslashes that enable protocol confusion
+  if (/[\u0000-\u001f\u007f\\]/.test(trimmed)) return undefined;
+  if (trimmed.startsWith("#")) return trimmed;
+  if (trimmed.startsWith("/")) {
+    // Reject protocol-relative //evil.com URLs
+    if (trimmed.startsWith("//")) return undefined;
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (!SAFE_URL_PROTOCOLS.has(parsed.protocol.toLowerCase())) {
+      return undefined;
+    }
+    return parsed.href;
+  } catch {
+    return undefined;
+  }
+}
+
 type MarkdownAnchorProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
   node?: unknown;
 };
 
-function SafeMarkdownLink({
+export function SafeMarkdownLink({
   node: _node,
   href,
   rel,
@@ -46,20 +71,28 @@ function SafeMarkdownLink({
   className,
   ...props
 }: MarkdownAnchorProps) {
-  const safeTarget = target ?? "_blank";
-  const safeRel =
-    safeTarget === "_blank" ? "noopener noreferrer" : (rel ?? undefined);
+  const safeHref = sanitizeMarkdownHref(href);
   const mergedClass = [
     "wrap-anywhere font-medium text-primary underline",
     className,
   ]
     .filter(Boolean)
     .join(" ");
+
+  if (!safeHref) {
+    return <span className="text-muted-foreground">{props.children}</span>;
+  }
+
+  const isInternal = safeHref.startsWith("#") || safeHref.startsWith("/");
+  const safeTarget = isInternal ? undefined : (target ?? "_blank");
+  const safeRel =
+    safeTarget === "_blank" ? "noopener noreferrer" : (rel ?? undefined);
+
   return (
     <a
       {...props}
       className={mergedClass}
-      href={href}
+      href={safeHref}
       target={safeTarget}
       rel={safeRel}
     />
@@ -70,6 +103,7 @@ export default function SafeMarkdown({ children }: { children: string }) {
   return (
     <Streamdown
       rehypePlugins={SAFE_MARKDOWN_REHYPE_PLUGINS}
+      mermaidConfig={{ securityLevel: "strict" }}
       components={{ a: SafeMarkdownLink }}
     >
       {children}
