@@ -54,6 +54,16 @@ describe("public work routing contract", () => {
     );
     expect(resolveLegacyPath("/ai")).toBe("/lab");
     expect(resolveLegacyPath("/ai/workbench")).toBe("/lab/workbench");
+    expect(resolveLegacyPath("/blog/")).toBe("/writing");
+    expect(resolveLegacyPath("/blog/post-1/")).toBe("/writing/post-1");
+    expect(resolveLegacyPath("/ai/")).toBe("/lab");
+    expect(resolveLegacyPath("/ai/workbench/")).toBe("/lab/workbench");
+    expect(resolveLegacyPath("/blogger")).toBeNull();
+    expect(resolveLegacyPath("/blog-archive")).toBeNull();
+    expect(resolveLegacyPath("/air")).toBeNull();
+    expect(resolveLegacyPath("/ai/workbench-extra")).toBeNull();
+    expect(resolveLegacyPath("/")).toBeNull();
+    expect(resolveLegacyPath("///")).toBeNull();
     expect(resolveLegacyPath("/projects")).toBeNull();
   });
 

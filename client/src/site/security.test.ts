@@ -6,8 +6,11 @@ import path from "node:path";
 import React from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
-import { ThemeProvider } from "../contexts/ThemeContext";
-import { WorkstationProvider } from "../contexts/WorkstationContext";
+import { ThemeProvider, useTheme } from "../contexts/ThemeContext";
+import {
+  WorkstationProvider,
+  useWorkstation,
+} from "../contexts/WorkstationContext";
 import { createApp } from "../../../server/index";
 
 function rawGet(
@@ -114,21 +117,102 @@ describe("bhbtc-website security & SSR boundaries", () => {
     ).not.toThrow();
 
     // Corrupted stored theme must fall back to defaultTheme instead of leaking invalid value
+    function ThemeProbe() {
+      const { theme } = useTheme();
+      return React.createElement("span", null, `theme:${theme}`);
+    }
+    function LangProbe() {
+      const { lang } = useWorkstation();
+      return React.createElement("span", null, `lang:${lang}`);
+    }
+
     Object.defineProperty(globalThis, "localStorage", {
       configurable: true,
       value: {
-        getItem: () => "corrupted-theme",
+        getItem: (key: string) =>
+          key === "theme" ? "corrupted-theme" : "fr",
         setItem: () => {},
       },
     });
-    const out = renderToString(
+    const corruptedThemeOut = renderToString(
       React.createElement(
         ThemeProvider,
         { defaultTheme: "dark", switchable: true },
-        React.createElement("span", null, "fallback")
+        React.createElement(ThemeProbe)
       )
     );
-    expect(out).toContain("fallback");
+    expect(corruptedThemeOut).toBe("<span>theme:dark</span>");
+
+    const corruptedLangOut = renderToString(
+      React.createElement(
+        WorkstationProvider,
+        null,
+        React.createElement(LangProbe)
+      )
+    );
+    expect(corruptedLangOut).toBe("<span>lang:zh</span>");
+
+    // Valid stored values apply only when switchable=true
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key: string) => (key === "theme" ? "light" : "en"),
+        setItem: () => {},
+      },
+    });
+    expect(
+      renderToString(
+        React.createElement(
+          ThemeProvider,
+          { defaultTheme: "dark", switchable: true },
+          React.createElement(ThemeProbe)
+        )
+      )
+    ).toBe("<span>theme:light</span>");
+    expect(
+      renderToString(
+        React.createElement(
+          ThemeProvider,
+          { defaultTheme: "dark", switchable: false },
+          React.createElement(ThemeProbe)
+        )
+      )
+    ).toBe("<span>theme:dark</span>");
+    expect(
+      renderToString(
+        React.createElement(
+          WorkstationProvider,
+          null,
+          React.createElement(LangProbe)
+        )
+      )
+    ).toBe("<span>lang:en</span>");
+
+    // Blocked storage must return fallback values from real hooks
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("The operation is insecure.", "SecurityError");
+      },
+    });
+    expect(
+      renderToString(
+        React.createElement(
+          ThemeProvider,
+          { defaultTheme: "dark", switchable: true },
+          React.createElement(ThemeProbe)
+        )
+      )
+    ).toBe("<span>theme:dark</span>");
+    expect(
+      renderToString(
+        React.createElement(
+          WorkstationProvider,
+          null,
+          React.createElement(LangProbe)
+        )
+      )
+    ).toBe("<span>lang:zh</span>");
   });
 
   it("blocks raw HTML XSS payloads and enforces noopener noreferrer in SafeMarkdown", () => {
@@ -154,23 +238,42 @@ import SafeMarkdown from ${JSON.stringify(safeMdPath)};
 const payloads = [
   "<script>alert(1)</script>",
   '<img src="https://example.com/a.png" onerror="alert(1)">',
+  "<img src=x onerror=alert(1)>",
   '<svg onload="alert(1)"></svg>',
   '<iframe src="https://evil.com"></iframe>',
   "[xss](javascript:alert(1))",
+  "[vb](vbscript:msgbox(1))",
+  "[js](java\tscript:alert(1))",
   '<a href="javascript:alert(1)">click</a>',
-  "![svg](data:image/svg+xml,<svg onload=alert(1)>)"
+  "![svg](data:image/svg+xml,<svg onload=alert(1)>)",
+  "![svg64](data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+)",
+  "![png](data:image/png;base64,iVBORw0KGgo=)"
 ];
 
 for (const payload of payloads) {
   const html = renderToStaticMarkup(React.createElement(SafeMarkdown, null, payload));
   if (
-    /<(?:script|iframe|svg|object|embed)\b/i.test(html) ||
+    /<(?:script|iframe|svg|object|embed|img)\b/i.test(html) ||
     /<[a-z][^>]*\bon[a-z]+\s*=/i.test(html) ||
-    /href=["']?\s*javascript:/i.test(html) ||
-    /src=["']?\s*data:image\/svg\+xml/i.test(html)
+    /href=["']?\s*(?:javascript|vbscript):/i.test(html) ||
+    /src=["']?\s*data:image\//i.test(html)
   ) {
     throw new Error("XSS not neutralized: " + html);
   }
+}
+
+// Explicitly assert allowDataImages: false produces blocked placeholders rather than allowing or silently dropping data: URIs
+const pngBlocked = renderToStaticMarkup(
+  React.createElement(SafeMarkdown, null, "![png](data:image/png;base64,iVBORw0KGgo=)")
+);
+if (!pngBlocked.includes("[Image blocked: png]")) {
+  throw new Error("data:image/png was not explicitly blocked by rehype-harden: " + pngBlocked);
+}
+const svgBlocked = renderToStaticMarkup(
+  React.createElement(SafeMarkdown, null, "![svg64](data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+)")
+);
+if (!svgBlocked.includes("[Image blocked: svg64]")) {
+  throw new Error("data:image/svg+xml was not explicitly blocked by rehype-harden: " + svgBlocked);
 }
 
 const mdHtml = renderToStaticMarkup(
@@ -245,14 +348,17 @@ console.log("SAFE_MARKDOWN_OK");
       const port = addr.port;
 
       try {
-        // Traversal & malformed encoding blocked
+        // Traversal & malformed encoding blocked (including encoded backslash, null byte, double encoding)
         for (const badPath of [
           "/q/%2e%2e/llms.txt",
           "/q/%2e%2e/",
           "/q/%2e%2e",
+          "/q/%252e%252e/llms.txt",
           "/q/..%2f..%2fpackage.json",
           "/data/%2e%2e/llms.txt",
           "/images/%2e%2e/llms.txt",
+          "/foo%5cbar",
+          "/foo%00bar",
           "/q/nonexistent",
           "/data/",
           "/data",
@@ -264,6 +370,16 @@ console.log("SAFE_MARKDOWN_OK");
           const res = await rawGet(port, badPath);
           expect(res.status, `expected 404 for ${badPath}`).toBe(404);
         }
+
+        // Non-/q/ SPA prefix routes (e.g. /quotes) must keep strict DEFAULT_CSP without unsafe-inline
+        const quotesRoute = await rawGet(port, "/quotes");
+        expect(quotesRoute.status).toBe(200);
+        const quotesCsp = String(
+          quotesRoute.headers["content-security-policy"] || ""
+        );
+        expect(quotesCsp).toContain("script-src 'self';");
+        expect(quotesCsp).not.toContain("script-src 'self' 'unsafe-inline'");
+        expect(quotesCsp).toContain("frame-src https://giscus.app");
 
         const badEncoding = await rawGet(port, "/q/%E0%A4%A");
         expect(badEncoding.status).toBe(400);
