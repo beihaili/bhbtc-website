@@ -11,6 +11,9 @@ const SAFE_QUOTE_ID_RE = /^[a-zA-Z0-9-]+$/;
 const DOT_SEGMENT_RE = /(?:^|\/)\.\.?(?:\/|$)/;
 const HIDDEN_DOTFILE_RE = /(?:^|\/)\.[^/]+/;
 const MISSING_STATIC_ASSET_RE = /^\/(?:ai|data|q|og|assets|images)(?:\/.*)?$/i;
+const LOWER_STATIC_PREFIX_RE = /^\/(?:ai|data|q|og|assets|images)(?:\/|$)/;
+const CONTROL_OR_INVISIBLE_RE =
+  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
 
 const DEFAULT_CSP = [
   "default-src 'self'",
@@ -41,9 +44,9 @@ function hasTraversalOrInvalidEncoding(rawPath: string): {
   traversal: boolean;
 } {
   const isSuspicious = (p: string): boolean =>
-    p.includes("\0") ||
+    CONTROL_OR_INVISIBLE_RE.test(p) ||
     p.includes("\\") ||
-    p.startsWith("//") ||
+    p.includes("//") ||
     DOT_SEGMENT_RE.test(p) ||
     HIDDEN_DOTFILE_RE.test(p);
 
@@ -66,6 +69,15 @@ function hasTraversalOrInvalidEncoding(rawPath: string): {
       break;
     }
     current = next;
+  }
+
+  // Fail closed on 5+ rounds of over-encoding or multi-layer malformed sequences
+  try {
+    if (decodeURIComponent(current) !== current) {
+      return { invalidEncoding: false, traversal: true };
+    }
+  } catch {
+    return { invalidEncoding: true, traversal: false };
   }
 
   return { invalidEncoding: false, traversal: false };
@@ -157,6 +169,88 @@ export function createApp(staticPath: string) {
       }
     }
     res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+  });
+
+  // Reject uppercase case-drift on static asset namespaces (important on case-insensitive filesystems)
+  // and block any symlink escaping resolvedStaticPath before express.static serves files.
+  app.use((req, res, next) => {
+    if (
+      MISSING_STATIC_ASSET_RE.test(req.path) &&
+      !LOWER_STATIC_PREFIX_RE.test(req.path)
+    ) {
+      res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+      return;
+    }
+
+    const relPath = req.path.replace(/^\/+/, "");
+    if (!relPath) {
+      next();
+      return;
+    }
+
+    let realStaticRoot: string;
+    try {
+      realStaticRoot = fs.realpathSync(resolvedStaticPath);
+    } catch {
+      next();
+      return;
+    }
+    const realStaticPrefix = realStaticRoot.endsWith(path.sep)
+      ? realStaticRoot
+      : `${realStaticRoot}${path.sep}`;
+    const candidatePath = path.resolve(resolvedStaticPath, relPath);
+    const staticPrefix = resolvedStaticPath.endsWith(path.sep)
+      ? resolvedStaticPath
+      : `${resolvedStaticPath}${path.sep}`;
+    if (
+      candidatePath !== resolvedStaticPath &&
+      !candidatePath.startsWith(staticPrefix)
+    ) {
+      res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+      return;
+    }
+
+    const verifyContainedIfPresent = (targetPath: string): boolean => {
+      let st: fs.Stats;
+      try {
+        st = fs.lstatSync(targetPath);
+      } catch {
+        return true;
+      }
+      try {
+        const realTarget = fs.realpathSync(targetPath);
+        if (
+          realTarget !== realStaticRoot &&
+          !realTarget.startsWith(realStaticPrefix)
+        ) {
+          return false;
+        }
+        if (st.isDirectory()) {
+          const indexCandidate = path.join(targetPath, "index.html");
+          try {
+            fs.lstatSync(indexCandidate);
+            const realIndex = fs.realpathSync(indexCandidate);
+            if (!realIndex.startsWith(realStaticPrefix)) {
+              return false;
+            }
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+              return false;
+            }
+          }
+        }
+        return true;
+      } catch {
+        // Broken symlink or unreadable target -> fail closed
+        return false;
+      }
+    };
+
+    if (!verifyContainedIfPresent(candidatePath)) {
+      res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+      return;
+    }
+    next();
   });
 
   // Disable automatic directory trailing-slash redirect so legacy /ai SPA route redirects to /lab

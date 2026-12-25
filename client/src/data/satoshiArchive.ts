@@ -219,6 +219,105 @@ export const HOT_TOPIC_PRESETS: readonly HotTopicPreset[] = [
 let cachedDataset: ArchiveDataset | null = null;
 let inflightPromise: Promise<ArchiveDataset> | null = null;
 
+const SAFE_ARCHIVE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
+const DISALLOWED_ARCHIVE_IDS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+const ARCHIVE_CTRL_INVIS_TEST_RE =
+  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
+const ARCHIVE_CTRL_INVIS_GLOBAL_RE =
+  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+const MAX_ARCHIVE_QUERY_LEN = 200;
+const MAX_ARCHIVE_QUERY_TERMS = 32;
+const DEFAULT_SITE_ORIGIN = "https://bhbtc.xyz";
+
+function sanitizeArchiveId(rawId: string | null | undefined): string | null {
+  if (typeof rawId !== "string") return null;
+  const trimmed = rawId.trim();
+  if (
+    !trimmed ||
+    DISALLOWED_ARCHIVE_IDS.has(trimmed) ||
+    !SAFE_ARCHIVE_ID_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+function sanitizeArchiveQuery(rawQuery: string | null | undefined): string | null {
+  if (typeof rawQuery !== "string") return null;
+  const cleaned = rawQuery
+    .replace(ARCHIVE_CTRL_INVIS_GLOBAL_RE, "")
+    .trim()
+    .slice(0, MAX_ARCHIVE_QUERY_LEN);
+  return cleaned || null;
+}
+
+function sanitizeHttpOrigin(rawOrigin: string, fallback = DEFAULT_SITE_ORIGIN): string {
+  if (typeof rawOrigin !== "string") return fallback;
+  if (ARCHIVE_CTRL_INVIS_TEST_RE.test(rawOrigin) || rawOrigin.includes("\\")) {
+    return fallback;
+  }
+  const trimmed = rawOrigin.trim();
+  if (!trimmed) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return fallback;
+    }
+    return parsed.origin;
+  } catch {
+    return fallback;
+  }
+}
+
+function sanitizeHttpBaseUrl(rawBaseUrl: string, fallback = `${DEFAULT_SITE_ORIGIN}/`): string {
+  if (typeof rawBaseUrl !== "string") return fallback;
+  if (ARCHIVE_CTRL_INVIS_TEST_RE.test(rawBaseUrl) || rawBaseUrl.includes("\\")) {
+    return fallback;
+  }
+  const trimmed = rawBaseUrl.split("#")[0]?.trim() ?? "";
+  if (!trimmed) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return fallback;
+    }
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return fallback;
+  }
+}
+
+function matchesSourceDomain(rawUrl: string, domain: string): boolean {
+  if (typeof rawUrl !== "string") return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    return host === domain || host.endsWith(`.${domain}`);
+  } catch {
+    return false;
+  }
+}
+
 export async function loadSatoshiArchive(
   fetcher: typeof fetch = fetch
 ): Promise<ArchiveDataset> {
@@ -230,9 +329,18 @@ export async function loadSatoshiArchive(
       if (!res.ok) {
         throw new Error(`Failed to load Satoshi archive (${res.status})`);
       }
-      const data = (await res.json()) as ArchiveDataset;
-      cachedDataset = data;
-      return data;
+      const data = (await res.json()) as unknown;
+      if (
+        !data ||
+        typeof data !== "object" ||
+        Array.isArray(data) ||
+        !Array.isArray((data as ArchiveDataset).items)
+      ) {
+        throw new Error("Invalid Satoshi archive payload schema");
+      }
+      const dataset = data as ArchiveDataset;
+      cachedDataset = dataset;
+      return dataset;
     })
     .catch((err) => {
       inflightPromise = null;
@@ -327,7 +435,8 @@ function splitParagraphSentences(paragraph: string): string[] {
 export function splitPostIntoSentences(text: string): ArchiveSentence[] {
   if (!text) return [];
 
-  const paragraphs = text
+  const normalized = text.replace(/\r\n?/g, "\n");
+  const paragraphs = normalized
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter(Boolean);
@@ -442,14 +551,18 @@ export function extractPrimaryAuthorExcerpt(
   entry: ArchiveEntry,
   maxChars = 220
 ): string {
+  const safeMaxChars =
+    typeof maxChars === "number" && Number.isFinite(maxChars) && maxChars > 0
+      ? Math.floor(maxChars)
+      : 220;
   const sentences = splitPostIntoSentences(entry.text);
   const picked = pickDefaultHighlightIndices(sentences);
   const joined =
     picked.length > 0
       ? picked.map((i) => sentences[i].text).join(" ")
       : entry.text.replace(/^>\s*/gm, "").replace(/\s+/g, " ").trim();
-  if (joined.length <= maxChars) return joined;
-  return `${joined.slice(0, maxChars).replace(/\s+\S*$/, "").trim()}…`;
+  if (joined.length <= safeMaxChars) return joined;
+  return `${joined.slice(0, safeMaxChars).replace(/\s+\S*$/, "").trim()}…`;
 }
 
 export function formatBitcoinDayLabel(entry: ArchiveEntry): string {
@@ -482,13 +595,13 @@ export function getSourceShortLabel(entry: ArchiveEntry): string {
     return "p2pfoundation.ning.com · Bitcoin Thread";
   }
 
-  if (entry.sourceUrl.includes("metzdowd.com")) {
+  if (matchesSourceDomain(entry.sourceUrl, "metzdowd.com")) {
     return "metzdowd.com · Cryptography Mailing List";
   }
-  if (entry.sourceUrl.includes("sourceforge.net")) {
+  if (matchesSourceDomain(entry.sourceUrl, "sourceforge.net")) {
     return "sourceforge.net · bitcoin-list";
   }
-  if (entry.sourceUrl.includes("diyhpl.us")) {
+  if (matchesSourceDomain(entry.sourceUrl, "diyhpl.us")) {
     return "p2p-research · Mailing List Archive";
   }
   return "Cypherpunks Mailing List";
@@ -510,9 +623,14 @@ export function filterArchiveItems(
   items: ArchiveEntry[],
   options: ArchiveFilterOptions
 ): ArchiveEntry[] {
-  const normalizedQuery = options.query.trim().toLowerCase();
+  const normalizedQuery = (
+    sanitizeArchiveQuery(options.query) ?? ""
+  ).toLowerCase();
   const terms = normalizedQuery
-    ? normalizedQuery.split(/\s+/).filter(Boolean)
+    ? Array.from(new Set(normalizedQuery.split(/\s+/).filter(Boolean))).slice(
+        0,
+        MAX_ARCHIVE_QUERY_TERMS
+      )
     : [];
 
   const filtered = items.filter((item) => {
@@ -526,12 +644,13 @@ export function filterArchiveItems(
       if (!item.duelPartnerId) return false;
     }
 
-    if (options.tag && !item.tags.includes(options.tag)) {
+    const itemTags = Array.isArray(item.tags) ? item.tags : [];
+    if (options.tag && !itemTags.includes(options.tag)) {
       return false;
     }
 
     if (terms.length > 0) {
-      const searchable = `${item.id} ${item.author} ${item.sourcePlatform} ${item.threadTitle} ${item.timestampUtc} ${item.timestampBeijing} ${item.tags.join(" ")} ${item.text}`.toLowerCase();
+      const searchable = `${item.id ?? ""} ${item.author ?? ""} ${item.sourcePlatform ?? ""} ${item.threadTitle ?? ""} ${item.timestampUtc ?? ""} ${item.timestampBeijing ?? ""} ${itemTags.join(" ")} ${item.text ?? ""}`.toLowerCase();
       for (const term of terms) {
         if (!searchable.includes(term)) return false;
       }
@@ -542,14 +661,14 @@ export function filterArchiveItems(
 
   return [...filtered].sort((a, b) => {
     if (normalizedQuery) {
-      const aExact = a.id.toLowerCase() === normalizedQuery ? 1 : 0;
-      const bExact = b.id.toLowerCase() === normalizedQuery ? 1 : 0;
+      const aExact = (a.id ?? "").toLowerCase() === normalizedQuery ? 1 : 0;
+      const bExact = (b.id ?? "").toLowerCase() === normalizedQuery ? 1 : 0;
       if (aExact !== bExact) return bExact - aExact;
 
-      const aTitleHit = a.threadTitle.toLowerCase().includes(normalizedQuery)
+      const aTitleHit = (a.threadTitle ?? "").toLowerCase().includes(normalizedQuery)
         ? 1
         : 0;
-      const bTitleHit = b.threadTitle.toLowerCase().includes(normalizedQuery)
+      const bTitleHit = (b.threadTitle ?? "").toLowerCase().includes(normalizedQuery)
         ? 1
         : 0;
       if (aTitleHit !== bTitleHit) return bTitleHit - aTitleHit;
@@ -558,13 +677,13 @@ export function filterArchiveItems(
     if (a.featured !== b.featured) return a.featured ? -1 : 1;
     if (a.isSatoshi !== b.isSatoshi) return a.isSatoshi ? -1 : 1;
 
-    return a.timestampUtc.localeCompare(b.timestampUtc);
+    return (a.timestampUtc ?? "").localeCompare(b.timestampUtc ?? "");
   });
 }
 
 export function parseArchiveHash(hash: string): ParsedArchiveHash {
-  const cleaned = (hash || "").trim();
-  if (!cleaned.startsWith("#archive")) {
+  const cleaned = typeof hash === "string" ? hash.trim() : "";
+  if (cleaned !== "#archive" && !cleaned.startsWith("#archive?")) {
     return { isArchiveHash: false, id: null, query: null, tag: null };
   }
 
@@ -574,8 +693,8 @@ export function parseArchiveHash(hash: string): ParsedArchiveHash {
   }
 
   const params = new URLSearchParams(cleaned.slice(qIndex + 1));
-  const rawId = params.get("id")?.trim() || null;
-  const rawQuery = params.get("q")?.trim() || null;
+  const safeId = sanitizeArchiveId(params.get("id"));
+  const safeQuery = sanitizeArchiveQuery(params.get("q"));
   const rawTag = params.get("tag")?.trim() || null;
   const tag =
     rawTag && VALID_ARCHIVE_TAGS.has(rawTag as ArchiveTag)
@@ -584,8 +703,8 @@ export function parseArchiveHash(hash: string): ParsedArchiveHash {
 
   return {
     isArchiveHash: true,
-    id: rawId,
-    query: rawQuery,
+    id: safeId,
+    query: safeQuery,
     tag,
   };
 }
@@ -596,9 +715,13 @@ export function buildArchiveHash(params: {
   tag?: ArchiveTag | null;
 }): string {
   const search = new URLSearchParams();
-  if (params.id) search.set("id", params.id);
-  if (params.query && params.query.trim()) search.set("q", params.query.trim());
-  if (params.tag) search.set("tag", params.tag);
+  const safeId = sanitizeArchiveId(params.id);
+  const safeQuery = sanitizeArchiveQuery(params.query);
+  if (safeId) search.set("id", safeId);
+  if (safeQuery) search.set("q", safeQuery);
+  if (params.tag && VALID_ARCHIVE_TAGS.has(params.tag)) {
+    search.set("tag", params.tag);
+  }
   const qs = search.toString();
   return qs ? `#archive?${qs}` : "#archive";
 }
@@ -611,7 +734,7 @@ export function buildArchiveDeepLink(
     tag?: ArchiveTag | null;
   }
 ): string {
-  const cleanBase = baseUrl.split("#")[0];
+  const cleanBase = sanitizeHttpBaseUrl(baseUrl);
   return `${cleanBase}${buildArchiveHash(params)}`;
 }
 
@@ -619,7 +742,7 @@ export function buildQuoteShareUrl(
   origin: string,
   entry: ArchiveEntry
 ): string {
-  const cleanOrigin = origin.replace(/\/+$/, "");
+  const cleanOrigin = sanitizeHttpOrigin(origin);
   if (entry.hasStaticOg) {
     return `${cleanOrigin}/q/${encodeURIComponent(entry.id)}`;
   }

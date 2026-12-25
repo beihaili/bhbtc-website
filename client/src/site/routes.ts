@@ -33,9 +33,23 @@ export const legacyRouteAliases: LegacyRouteAlias[] = [
 ];
 
 const SAFE_POST_SLUG_RE = /^[a-zA-Z0-9_-]+$/;
+const DISALLOWED_POST_SLUGS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+const MAX_POST_SLUG_LENGTH = 160;
 
 export function sanitizePostSlug(rawId: string | undefined): string | null {
-  if (!rawId || !SAFE_POST_SLUG_RE.test(rawId)) return null;
+  if (
+    typeof rawId !== "string" ||
+    !rawId ||
+    rawId.length > MAX_POST_SLUG_LENGTH ||
+    DISALLOWED_POST_SLUGS.has(rawId) ||
+    !SAFE_POST_SLUG_RE.test(rawId)
+  ) {
+    return null;
+  }
   return rawId;
 }
 
