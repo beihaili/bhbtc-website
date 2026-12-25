@@ -30,13 +30,16 @@ const SITE_ORIGIN = "https://bhbtc.xyz";
 const OG_WIDTH = 1200;
 const OG_HEIGHT = 630;
 
+const HTML_ESCAPE_MAP = Object.freeze({
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+});
+
 function escapeHtml(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+  return String(str || "").replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
 }
 
 function formatBitcoinDayStamp(bitcoinDay, disputedOutlier) {

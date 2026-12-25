@@ -126,19 +126,26 @@ function safeFromCodePoint(cp, rawMatch) {
   return String.fromCodePoint(cp);
 }
 
+const NAMED_HTML_ENTITIES = Object.freeze({
+  nbsp: " ",
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  amp: "&",
+});
+
 function decodeHtmlEntities(input) {
-  return input
-    .replace(/&nbsp;/gi, " ")
-    .replace(/\u00a0/g, " ")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&amp;/gi, "&")
-    .replace(/&#(\d+);/g, (m, num) => safeFromCodePoint(Number(num), m))
-    .replace(/&#x([0-9a-f]+);/gi, (m, hex) =>
-      safeFromCodePoint(parseInt(hex, 16), m)
-    );
+  return String(input || "").replace(
+    /\u00a0|&(nbsp|quot|apos|lt|gt|amp);|&#(\d+);|&#x([0-9a-f]+);/gi,
+    (match, named, dec, hex) => {
+      if (match === "\u00a0") return " ";
+      if (named) return NAMED_HTML_ENTITIES[named.toLowerCase()];
+      if (dec) return safeFromCodePoint(Number(dec), match);
+      if (hex) return safeFromCodePoint(parseInt(hex, 16), match);
+      return match;
+    }
+  );
 }
 
 /**
@@ -149,23 +156,25 @@ function decodeHtmlEntities(input) {
 function cleanForumHtml(rawHtml) {
   if (!rawHtml) return "";
 
-  let html = String(rawHtml).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-
-  html = html
-    .replace(/^\s*<div\s+class="post">\s*/i, "")
-    .replace(/\s*<\/div>\s*$/i, "");
+  let html = String(rawHtml).replace(/\r\n?/g, "\n");
+  html = html.replace(/^\s*<div\s+class="post">\s*/i, "");
+  html = html.replace(/\s*<\/div>\s*$/i, "");
 
   html = html.replace(/<img\b[^>]*alt="([^"]*)"[^>]*\/?>/gi, (_, alt) => {
     const mapped = EMOTICON_MAP[alt.toLowerCase()];
     return mapped !== undefined ? ` ${mapped} ` : " ";
   });
 
-  html = html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<hr\s*\/?>/gi, "\n---\n")
-    .replace(/<\/(?:p|li|tr)>/gi, "\n")
-    .replace(/<li\b[^>]*>/gi, "- ")
-    .replace(/<\/td>\s*<td\b[^>]*>/gi, " | ");
+  html = html.replace(
+    /<br\s*\/?>|<hr\s*\/?>|<\/(?:p|li|tr)>|<li\b[^>]*>|<\/td>\s*<td\b[^>]*>/gi,
+    (tag) => {
+      const lower = tag.toLowerCase();
+      if (lower.startsWith("<hr")) return "\n---\n";
+      if (lower.startsWith("<li")) return "- ";
+      if (lower.startsWith("</td")) return " | ";
+      return "\n";
+    }
+  );
 
   html = html.replace(
     /<div\s+class="quoteheader">([\s\S]*?)<\/div>/gi,
