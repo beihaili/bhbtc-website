@@ -16,7 +16,7 @@ import {
   Tag,
 } from "lucide-react";
 import { blogPosts } from "@/data/blogPosts";
-import { Streamdown } from "streamdown";
+import SafeMarkdown from "@/components/SafeMarkdown";
 import { toast } from "sonner";
 import { useTheme } from "@/contexts/ThemeContext";
 
@@ -200,7 +200,7 @@ export default function BlogPost() {
                     theme === "dark" ? "prose-invert" : ""
                   }`}
                 >
-                  <Streamdown>{post.content}</Streamdown>
+                  <SafeMarkdown>{post.content}</SafeMarkdown>
                 </div>
 
                 <div className="mt-12 border-t border-border pt-8">

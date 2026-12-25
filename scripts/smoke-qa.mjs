@@ -7,6 +7,7 @@
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +22,8 @@ const args = Object.fromEntries(
   })
 );
 const PORT = Number(args.port || 41731);
-const BASE_URL = `http://127.0.0.1:${PORT}`;
+const BASE_URL = args["base-url"] || `http://127.0.0.1:${PORT}`;
+const EXTERNAL_SERVER = Boolean(args["base-url"]);
 const OUT_DIR = args.out ? path.resolve(args.out) : null;
 if (OUT_DIR) fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -70,6 +72,31 @@ async function waitForServer(url, timeoutMs = 10000) {
     await new Promise((r) => setTimeout(r, 150));
   }
   throw new Error(`Server at ${url} did not start in time`);
+}
+
+function rawHttpGet(baseUrl, rawPath) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(baseUrl);
+    const req = http.request(
+      {
+        host: u.hostname,
+        port: u.port || (u.protocol === "https:" ? 443 : 80),
+        path: rawPath,
+        method: "GET",
+      },
+      (res) => {
+        res.resume();
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+          })
+        );
+      }
+    );
+    req.on("error", reject);
+    req.end();
+  });
 }
 
 async function launchBrowser() {
@@ -179,48 +206,78 @@ const INSPECT_EXPR = `(() => {
     return [255, 255, 255, 1];
   };
   const h1 = document.querySelector("h1");
+  const h1Text = h1 ? (h1.textContent || "").trim() : "";
   const h1Contrast = h1 ? contrast(parseRgb(getComputedStyle(h1).color), getBg(h1)) : null;
+  const bodyText = (document.body.innerText || "").trim();
+  const hasErrorBoundary = bodyText.includes("页面遇到了意外错误");
   const brokenImgs = Array.from(document.querySelectorAll("img"))
     .filter((i) => !i.complete || i.naturalWidth === 0)
     .map((i) => i.getAttribute("src") || "(no src)");
   return {
     pathname: location.pathname,
     overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth,
+    h1Text,
     h1Contrast,
+    hasErrorBoundary,
     brokenImgs,
     hasDark: document.documentElement.classList.contains("dark"),
+    cspViolations: Array.isArray(window.__cspViolations) ? window.__cspViolations : [],
   };
 })()`;
 
 async function main() {
-  if (!fs.existsSync(path.join(REPO_ROOT, "dist", "index.js"))) {
+  if (!EXTERNAL_SERVER && !fs.existsSync(path.join(REPO_ROOT, "dist", "index.js"))) {
     throw new Error("Missing dist/index.js — run pnpm build first.");
   }
-  const server = spawn("node", ["dist/index.js"], {
-    cwd: REPO_ROOT,
-    env: { ...process.env, NODE_ENV: "production", PORT: String(PORT) },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const server = EXTERNAL_SERVER
+    ? null
+    : spawn("node", ["dist/index.js"], {
+        cwd: REPO_ROOT,
+        env: { ...process.env, NODE_ENV: "production", PORT: String(PORT) },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
   let browser;
   const failures = [];
   try {
     await waitForServer(`${BASE_URL}/`);
 
     const staticTests = [
-      ["/llms.txt", 200, "text/plain", "nosniff"],
-      ["/ai/profile.json", 200, "application/json", "nosniff"],
-      ["/data/satoshi-archive.json", 200, "application/json", "nosniff"],
-      ["/q/email-1", 200, "text/html", "nosniff"],
-      ["/ai", 200, "text/html", "nosniff"],
-      ["/data/missing-qa.json", 404, "text/plain", "nosniff"],
-      ["/assets/missing-qa.js", 404, "text/plain", "nosniff"],
-      ["/images/missing-qa.png", 404, "text/plain", "nosniff"],
+      ["/llms.txt", 200, "text/plain", "nosniff", true],
+      ["/ai/profile.json", 200, "application/json", "nosniff", true],
+      ["/data/satoshi-archive.json", 200, "application/json", "nosniff", true],
+      ["/q/email-1", 200, "text/html", "nosniff", true],
+      ["/ai", 200, "text/html", "nosniff", true],
+      ["/ai/", 200, "text/html", "nosniff", true],
+      ["/ai/workbench", 200, "text/html", "nosniff", true],
+      ["/ai/workbench/", 200, "text/html", "nosniff", true],
+      ["/data/missing-qa.json", 404, "text/plain", "nosniff", true],
+      ["/assets/missing-qa.js", 404, "text/plain", "nosniff", true],
+      ["/images/missing-qa.png", 404, "text/plain", "nosniff", true],
+      ["/q/nonexistent-qa", 404, "text/plain", "nosniff", true],
+      ["/q/%2e%2e/llms.txt", 404, "text/plain", "nosniff", true],
+      ["/data/%2e%2e/llms.txt", 404, "text/plain", "nosniff", true],
+      ["/data/", 404, "text/plain", "nosniff", true],
+      ["/assets/", 404, "text/plain", "nosniff", true],
+      ["/images/", 404, "text/plain", "nosniff", true],
+      ["/og/", 404, "text/plain", "nosniff", true],
     ];
-    for (const [p, status, ct, nosniff] of staticTests) {
-      const r = await fetch(`${BASE_URL}${p}`, { redirect: "manual" });
-      const actualCt = (r.headers.get("content-type") || "").toLowerCase();
-      if (r.status !== status || !actualCt.includes(ct) || r.headers.get("x-content-type-options") !== nosniff) {
-        failures.push(`HTTP ${p}: got ${r.status} ${actualCt} xcto=${r.headers.get("x-content-type-options")}`);
+    for (const [p, status, ct, nosniff, requireCsp] of staticTests) {
+      const r = await rawHttpGet(BASE_URL, p);
+      const actualCt = String(r.headers["content-type"] || "").toLowerCase();
+      const csp = String(r.headers["content-security-policy"] || "");
+      const xcto = String(r.headers["x-content-type-options"] || "");
+      if (
+        r.status !== status ||
+        !actualCt.includes(ct) ||
+        xcto !== nosniff ||
+        (requireCsp && !csp.includes("default-src"))
+      ) {
+        failures.push(
+          `HTTP ${p}: got ${r.status} ${actualCt} xcto=${xcto} csp=${Boolean(csp)}`
+        );
+      }
+      if (p.startsWith("/ai") && status === 200 && csp.includes("script-src 'self' 'unsafe-inline'")) {
+        failures.push(`HTTP ${p}: SPA CSP unexpectedly allows 'unsafe-inline' scripts`);
       }
     }
 
@@ -233,6 +290,10 @@ async function main() {
       if (m === "Network.responseReceived" && p.response.status >= 400 && p.response.url.startsWith(BASE_URL)) {
         httpErrs.push(`${p.response.status} ${p.response.url}`);
       }
+    });
+
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `window.__cspViolations = []; window.addEventListener("securitypolicyviolation", (e) => { window.__cspViolations.push(e.violatedDirective + ":" + (e.blockedURI || "")); });`,
     });
 
     const pages = [
@@ -249,29 +310,57 @@ async function main() {
       ["/nonexistent-qa", 1440, 900, "dark", "404-1440-dark.png"],
     ];
 
+    let activeThemeScriptId = null;
     for (const [route, width, height, theme, shot] of pages) {
       errs = [];
       httpErrs = [];
+      if (activeThemeScriptId) {
+        await browser.send("Page.removeScriptToEvaluateOnNewDocument", {
+          identifier: activeThemeScriptId,
+        });
+      }
+      const added = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+        source: `try { localStorage.setItem("theme", ${JSON.stringify(theme)}); } catch {}`,
+      });
+      activeThemeScriptId = added.identifier;
+
       await browser.send("Emulation.setDeviceMetricsOverride", {
         width,
         height,
         deviceScaleFactor: 1,
         mobile: width < 768,
       });
-      await browser.send("Page.addScriptToEvaluateOnNewDocument", {
-        source: `try { localStorage.setItem("theme", ${JSON.stringify(theme)}); } catch {}`,
-      });
       await browser.send("Page.navigate", { url: `${BASE_URL}${route}` });
-      await new Promise((r) => setTimeout(r, 700));
+      const waitDeadline = Date.now() + 5000;
+      while (Date.now() < waitDeadline) {
+        const ready = (
+          await browser.send("Runtime.evaluate", {
+            expression: `Boolean(document.querySelector("h1")?.textContent?.trim() || (document.body?.innerText || "").includes("页面遇到了意外错误"))`,
+            returnByValue: true,
+          })
+        ).result.value;
+        if (ready) break;
+        await new Promise((r) => setTimeout(r, 120));
+      }
+      await new Promise((r) => setTimeout(r, 250));
       const { result } = await browser.send("Runtime.evaluate", {
         expression: INSPECT_EXPR,
         returnByValue: true,
       });
       const v = result.value;
+      const expectedDark = theme === "dark";
+      if (v.hasErrorBoundary) failures.push(`ErrorBoundary rendered on ${route}`);
+      if (!v.h1Text) failures.push(`Missing/empty <h1> on ${route}`);
+      if (v.hasDark !== expectedDark) {
+        failures.push(`Theme mismatch on ${route}: expected ${theme}, got hasDark=${v.hasDark}`);
+      }
       if (v.overflow > 0) failures.push(`Overflow ${route} ${width}x${height}: +${v.overflow}px`);
       if (v.brokenImgs.length > 0) failures.push(`Broken imgs ${route}: ${v.brokenImgs.join(",")}`);
       if (v.h1Contrast !== null && v.h1Contrast < 3.0) {
         failures.push(`Low H1 contrast ${route} ${theme}: ${v.h1Contrast}:1`);
+      }
+      if (v.cspViolations.length > 0) {
+        failures.push(`CSP violations on ${route}: ${v.cspViolations.join(", ")}`);
       }
       if (errs.length > 0) failures.push(`Console errors ${route}: ${errs.join("; ")}`);
       if (httpErrs.length > 0) failures.push(`Local HTTP errors ${route}: ${httpErrs.join("; ")}`);
@@ -281,15 +370,59 @@ async function main() {
       }
     }
 
-    // Legacy /ai SPA redirect check (must land on /lab, not 404 /ai/)
-    await browser.send("Page.navigate", { url: `${BASE_URL}/ai` });
-    await new Promise((r) => setTimeout(r, 600));
-    const aiTarget = (await browser.send("Runtime.evaluate", { expression: "location.pathname", returnByValue: true })).result.value;
-    if (aiTarget !== "/lab") failures.push(`/ai redirect expected /lab, got ${aiTarget}`);
+    if (activeThemeScriptId) {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", {
+        identifier: activeThemeScriptId,
+      });
+      activeThemeScriptId = null;
+    }
 
-    // BTC donation dialog check (verify actual QR SVG >= 150px)
+    // Legacy SPA redirects check
+    for (const [fromPath, expectedPath] of [
+      ["/ai", "/lab"],
+      ["/ai/workbench", "/lab/workbench"],
+      ["/blog", "/writing"],
+    ]) {
+      await browser.send("Page.navigate", { url: `${BASE_URL}${fromPath}` });
+      await new Promise((r) => setTimeout(r, 600));
+      const actualPath = (
+        await browser.send("Runtime.evaluate", {
+          expression: "location.pathname",
+          returnByValue: true,
+        })
+      ).result.value;
+      if (actualPath !== expectedPath) {
+        failures.push(`${fromPath} redirect expected ${expectedPath}, got ${actualPath}`);
+      }
+    }
+
+    // Interactive theme toggle persistence check (/about)
     await browser.send("Page.navigate", { url: `${BASE_URL}/about` });
     await new Promise((r) => setTimeout(r, 500));
+    const themeToggleRes = (
+      await browser.send("Runtime.evaluate", {
+        expression: `(() => {
+          const beforeDark = document.documentElement.classList.contains("dark");
+          const btn = document.querySelector('button[aria-label="切换主题"]');
+          if (!btn) return { ok: false, reason: "no toggle button" };
+          btn.click();
+          return { ok: true, beforeDark };
+        })()`,
+        returnByValue: true,
+      })
+    ).result.value;
+    await new Promise((r) => setTimeout(r, 250));
+    const afterToggleDark = (
+      await browser.send("Runtime.evaluate", {
+        expression: `document.documentElement.classList.contains("dark")`,
+        returnByValue: true,
+      })
+    ).result.value;
+    if (!themeToggleRes.ok || afterToggleDark === themeToggleRes.beforeDark) {
+      failures.push(`Theme toggle failed: ${JSON.stringify({ themeToggleRes, afterToggleDark })}`);
+    }
+
+    // BTC donation dialog check (verify actual QR SVG >= 150px)
     await browser.send("Runtime.evaluate", {
       expression: `Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("打赏支持"))?.click()`,
     });
@@ -309,17 +442,39 @@ async function main() {
       failures.push(`BTCDonation check failed: ${JSON.stringify(btc)}`);
     }
 
+    // Blocked localStorage resilience check (must NOT crash to ErrorBoundary)
+    const blockedScript = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `try { Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new DOMException("SecurityError", "SecurityError"); } }); } catch {}`,
+    });
+    errs = [];
+    await browser.send("Page.navigate", { url: `${BASE_URL}/about` });
+    await new Promise((r) => setTimeout(r, 600));
+    const blockedRes = (
+      await browser.send("Runtime.evaluate", {
+        expression: `({ crashed: document.body.innerText.includes("页面遇到了意外错误"), hasH1: Boolean(document.querySelector("h1")?.textContent?.trim()) })`,
+        returnByValue: true,
+      })
+    ).result.value;
+    await browser.send("Page.removeScriptToEvaluateOnNewDocument", {
+      identifier: blockedScript.identifier,
+    });
+    if (blockedRes.crashed || !blockedRes.hasH1 || errs.length > 0) {
+      failures.push(`Blocked localStorage crashed page: ${JSON.stringify({ blockedRes, errs })}`);
+    }
+
     if (failures.length > 0) {
       console.error("[smoke-qa] FAILED:\n- " + failures.join("\n- "));
       process.exitCode = 1;
     } else {
-      console.log(`[smoke-qa] PASSED (${staticTests.length} HTTP checks, ${pages.length} dual-viewport/theme views, /ai->/lab redirect, BTCDonation QR=${btc.maxSvg}px).`);
+      console.log(`[smoke-qa] PASSED (${staticTests.length} HTTP checks, ${pages.length} dual-viewport/theme views, /ai+/ai/workbench+/blog redirects, theme toggle, blocked-localStorage, BTCDonation QR=${btc.maxSvg}px).`);
     }
   } finally {
     if (browser) await browser.close();
-    server.kill("SIGTERM");
-    await new Promise((r) => setTimeout(r, 150));
-    try { server.kill("SIGKILL"); } catch {}
+    if (server) {
+      server.kill("SIGTERM");
+      await new Promise((r) => setTimeout(r, 150));
+      try { server.kill("SIGKILL"); } catch {}
+    }
   }
 }
 

@@ -8,46 +8,117 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const SAFE_QUOTE_ID_RE = /^[a-zA-Z0-9-]+$/;
-const MISSING_STATIC_ASSET_RE = /^\/(?:ai|data|q|og|assets|images)\/.+/;
+const DOT_SEGMENT_RE = /(?:^|\/)\.\.?(?:\/|$)/;
+const MISSING_STATIC_ASSET_RE = /^\/(?:ai|data|q|og|assets|images)(?:\/.*)?$/;
 
-async function startServer() {
+const DEFAULT_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob:",
+  "connect-src 'self' https://formspree.io",
+  "frame-src https://giscus.app",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self' https://formspree.io",
+  "frame-ancestors 'self'",
+].join("; ");
+
+const QUOTE_REDIRECT_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'self'",
+].join("; ");
+
+function hasTraversalOrInvalidEncoding(rawPath: string): {
+  invalidEncoding: boolean;
+  traversal: boolean;
+} {
+  if (rawPath.includes("\0") || rawPath.includes("\\")) {
+    return { invalidEncoding: false, traversal: true };
+  }
+  if (DOT_SEGMENT_RE.test(rawPath)) {
+    return { invalidEncoding: false, traversal: true };
+  }
+  let decoded = rawPath;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return { invalidEncoding: true, traversal: false };
+  }
+  if (
+    decoded.includes("\0") ||
+    decoded.includes("\\") ||
+    DOT_SEGMENT_RE.test(decoded)
+  ) {
+    return { invalidEncoding: false, traversal: true };
+  }
+  return { invalidEncoding: false, traversal: false };
+}
+
+export function createApp(staticPath: string) {
   const app = express();
-  const server = createServer(app);
-
-  // Serve static files from dist/public in production
-  const staticPath =
-    process.env.NODE_ENV === "production"
-      ? path.resolve(__dirname, "public")
-      : path.resolve(__dirname, "..", "dist", "public");
+  const resolvedStaticPath = path.resolve(staticPath);
 
   // Baseline security headers matching vercel.json
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "SAMEORIGIN");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    res.setHeader(
+      "Content-Security-Policy",
+      req.path === "/q" || req.path.startsWith("/q/")
+        ? QUOTE_REDIRECT_CSP
+        : DEFAULT_CSP
+    );
+    next();
+  });
+
+  // Reject encoded dot-segments, backslashes, and null bytes before static middleware resolves them
+  app.use((req, res, next) => {
+    const check = hasTraversalOrInvalidEncoding(req.path);
+    if (check.invalidEncoding) {
+      res.status(400).type("text/plain; charset=utf-8").send("Bad Request");
+      return;
+    }
+    if (check.traversal) {
+      res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+      return;
+    }
     next();
   });
 
   // Explicitly serve static /q/<id> pre-rendered OG quote pages without directory 301 redirects
-  app.get("/q/:id", (req, res, next) => {
+  app.get("/q/:id", (req, res) => {
     const quoteId = req.params.id;
     if (!SAFE_QUOTE_ID_RE.test(quoteId)) {
-      next();
+      res.status(404).type("text/plain; charset=utf-8").send("Not Found");
       return;
     }
-    const quoteHtmlPath = path.resolve(staticPath, "q", quoteId, "index.html");
-    const qRoot = `${path.resolve(staticPath, "q")}${path.sep}`;
+    const quoteHtmlPath = path.resolve(
+      resolvedStaticPath,
+      "q",
+      quoteId,
+      "index.html"
+    );
+    const qRoot = `${path.resolve(resolvedStaticPath, "q")}${path.sep}`;
     if (quoteHtmlPath.startsWith(qRoot) && fs.existsSync(quoteHtmlPath)) {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.sendFile(quoteHtmlPath);
       return;
     }
-    next();
+    res.status(404).type("text/plain; charset=utf-8").send("Not Found");
   });
 
   // Disable automatic directory trailing-slash redirect so legacy /ai SPA route redirects to /lab
   app.use(
-    express.static(staticPath, {
+    express.static(resolvedStaticPath, {
       redirect: false,
       setHeaders(res, filePath) {
         if (filePath.endsWith("llms.txt")) {
@@ -69,31 +140,44 @@ async function startServer() {
     })
   );
 
-  // Never rewrite missing static data, agent, quote OG, bundle, or image endpoints to SPA index.html
-  // Allow bare /ai and /ai/ directory paths to fall through to SPA redirect (/ai -> /lab).
+  // Never rewrite missing static data, agent, quote OG, bundle, or image endpoints to SPA index.html.
+  // Allow legacy /ai and /ai/workbench SPA routes (with optional trailing slash) to fall through.
   app.get(
     [
       "/llms.txt",
       "/robots.txt",
       "/sitemap.xml",
+      "/ai",
       "/ai/*",
+      "/data",
       "/data/*",
+      "/q",
       "/q/*",
+      "/og",
       "/og/*",
+      "/assets",
       "/assets/*",
+      "/images",
       "/images/*",
       "/favicon.svg",
     ],
     (req, res, next) => {
-      if (req.path === "/ai" || req.path === "/ai/") {
+      if (
+        req.path === "/ai" ||
+        req.path === "/ai/" ||
+        req.path === "/ai/workbench" ||
+        req.path === "/ai/workbench/"
+      ) {
         next();
         return;
       }
-      if (!MISSING_STATIC_ASSET_RE.test(req.path) &&
-          req.path !== "/llms.txt" &&
-          req.path !== "/robots.txt" &&
-          req.path !== "/sitemap.xml" &&
-          req.path !== "/favicon.svg") {
+      if (
+        !MISSING_STATIC_ASSET_RE.test(req.path) &&
+        req.path !== "/llms.txt" &&
+        req.path !== "/robots.txt" &&
+        req.path !== "/sitemap.xml" &&
+        req.path !== "/favicon.svg"
+      ) {
         next();
         return;
       }
@@ -103,9 +187,20 @@ async function startServer() {
 
   // Handle client-side routing - serve index.html for SPA routes
   app.get("*", (_req, res) => {
-    res.sendFile(path.join(staticPath, "index.html"));
+    res.sendFile(path.join(resolvedStaticPath, "index.html"));
   });
 
+  return app;
+}
+
+async function startServer() {
+  const staticPath =
+    process.env.NODE_ENV === "production"
+      ? path.resolve(__dirname, "public")
+      : path.resolve(__dirname, "..", "dist", "public");
+
+  const app = createApp(staticPath);
+  const server = createServer(app);
   const port = process.env.PORT || 3000;
 
   server.listen(port, () => {
@@ -113,4 +208,10 @@ async function startServer() {
   });
 }
 
-startServer().catch(console.error);
+const isDirectExecution =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectExecution) {
+  startServer().catch(console.error);
+}

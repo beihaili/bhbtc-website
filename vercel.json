@@ -15,6 +15,14 @@
         {
           "key": "Referrer-Policy",
           "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=()"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://formspree.io; frame-src https://giscus.app; object-src 'none'; base-uri 'self'; form-action 'self' https://formspree.io; frame-ancestors 'self'"
         }
       ]
     },
@@ -76,6 +84,10 @@
         {
           "key": "Content-Type",
           "value": "text/html; charset=utf-8"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
         }
       ]
     }
@@ -83,6 +95,18 @@
   "rewrites": [
     {
       "source": "/((?!llms\\.txt$|robots\\.txt$|sitemap\\.xml$|favicon\\.svg$|ai/|data/|q/|og/|assets/|images/).*)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ai/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ai/workbench",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ai/workbench/",
       "destination": "/index.html"
     }
   ]
