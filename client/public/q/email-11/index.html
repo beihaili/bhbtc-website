@@ -23,18 +23,108 @@
   <meta name="twitter:description" content="&quot;Hal Finney wrote: it is mentioned that if a broadcast transaction does not reach all nodes, it is OK, as it will get into the block chain before long.&quot; — 2008-11-09 09:58 +08:00 (email-11) · 2008–2010 Satoshi Primary Source Archive" />
   <meta name="twitter:image" content="https://bhbtc.xyz/og/q/email-11.png" />
 
-  <meta http-equiv="refresh" content="0;url=/#archive?id=email-11" />
   <script>window.location.replace("/#archive?id=email-11");</script>
 </head>
-<body style="margin:0;padding:32px;background:#0F141C;color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;line-height:1.6;">
-  <main style="max-width:760px;margin:0 auto;background:#161D29;border:1px solid #2B374A;border-top:4px solid #F7931A;border-radius:12px;padding:28px;">
+<body style="margin:0;padding:32px 16px;background:#0F141C;color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;line-height:1.65;">
+  <main style="max-width:820px;margin:0 auto;background:#161D29;border:1px solid #2B374A;border-top:4px solid #F7931A;border-radius:12px;padding:28px;">
+    <nav aria-label="Archive navigation" style="display:flex;flex-wrap:wrap;gap:14px;font-size:13px;margin:0 0 18px;padding-bottom:12px;border-bottom:1px solid #2B374A;">
+      <a href="/" style="color:#F9BA56;text-decoration:none;">Home Workstation</a>
+      <a href="/data/satoshi-archive.html" style="color:#CBD5E1;text-decoration:none;">Archive Quote Directory</a>
+      <a href="/data/satoshi-archive-index.html" style="color:#CBD5E1;text-decoration:none;">582-Entry Metadata Table</a>
+      <a href="/data/whitepapers.html" style="color:#CBD5E1;text-decoration:none;">Whitepaper History Table</a>
+      <a href="/writing" style="color:#CBD5E1;text-decoration:none;">Research Writing</a>
+      <a href="/llms.txt" style="color:#CBD5E1;text-decoration:none;">llms.txt</a>
+    </nav>
     <p style="font-family:monospace;font-size:13px;color:#F9BA56;margin:0 0 8px;">Satoshi Nakamoto · 2008-11-09 09:58 +08:00 · #email-11</p>
     <h1 style="font-size:22px;margin:0 0 16px;">Bitcoin P2P e-cash paper</h1>
     <blockquote style="margin:0 0 20px;padding:14px 18px;border-left:3px solid #F9BA56;background:#0F141C;color:#FFF7E8;">Hal Finney wrote: it is mentioned that if a broadcast transaction does not reach all nodes, it is OK, as it will get into the block chain before long.</blockquote>
+    <section aria-label="Full Primary Record Text" style="margin:0 0 22px;padding:16px 18px;background:#111722;border:1px solid #2B374A;border-radius:8px;font-size:14px;">
+      <h2 style="font-size:14px;margin:0 0 10px;color:#F9BA56;font-family:monospace;text-transform:uppercase;">Primary Source Transcript</h2>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">Hal Finney wrote:
+&gt; it is mentioned that if a broadcast transaction does not reach all nodes,
+&gt; it is OK, as it will get into the block chain before long. How does this
+&gt; happen - what if the node that creates the &quot;next&quot; block (the first node
+&gt; to find the hashcash collision) did not hear about the transaction,
+&gt; and then a few more blocks get added also by nodes that did not hear
+&gt; about that transaction? Do all the nodes that did hear it keep that
+&gt; transaction around, hoping to incorporate it into a block once they get
+&gt; lucky enough to be the one which finds the next collision?</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">Right, nodes keep transactions in their working set until they get into a block.  If a transaction reaches 90% of nodes, then each time a new block is found, it has a 90% chance of being in it.</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">&gt; Or for example, what if a node is keeping two or more chains around as
+&gt; it waits to see which grows fastest, and a block comes in for chain A
+&gt; which would include a double-spend of a coin that is in chain B? Is that
+&gt; checked for or not? (This might happen if someone double-spent and two
+&gt; different sets of nodes heard about the two different transactions with
+&gt; the same coin.)</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">That does not need to be checked for.  The transaction in whichever branch ends up getting ahead becomes the valid one, the other is invalid.  If someone tries to double spend like that, one and only one spend will always become valid, the others invalid.</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">Receivers of transactions will normally need to hold transactions for perhaps an hour or more to allow time for this kind of possibility to be resolved.  They can still re-spend the coins immediately, but they should wait before taking an action such as shipping goods.</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">&gt; I also don&#39;t understand exactly how double-spending, or cancelling
+&gt; transactions, is accomplished by a superior attacker who is able to muster
+&gt; more computing power than all the honest participants. I see that he can
+&gt; create new blocks and add them to create the longest chain, but how can
+&gt; he erase or add old transactions in the chain? As the attacker sends out
+&gt; his new blocks, aren&#39;t there consistency checks which honest nodes can
+&gt; perform, to make sure that nothing got erased? More explanation of this
+&gt; attack would be helpful, in order to judge the gains to an attacker from
+&gt; this, versus simply using his computing power to mint new coins honestly.</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">The attacker isn&#39;t adding blocks to the end.  He has to go back and redo the block his transaction is in and all the blocks after it, as well as any new blocks the network keeps adding to the end while he&#39;s doing that.  He&#39;s rewriting history.  Once his branch is longer, it becomes the new valid one.</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">This touches on a key point.  Even though everyone present may see the shenanigans going on, there&#39;s no way to take advantage of that fact.</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">It is strictly necessary that the longest chain is always considered the valid one.  Nodes that were present may remember that one branch was there first and got replaced by another, but there would be no way for them to convince those who were not present of this.  We can&#39;t have subfactions of nodes that cling to one branch that they think was first, others that saw another branch first, and others that joined later and never saw what happened.  The CPU power proof-of-work vote must have the final say.  The only way for everyone to stay on the same page is to believe that the longest chain is always the valid one, no matter what.</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">&gt; As far as the spending transactions, what checks does the recipient of a
+&gt; coin have to perform? Does she need to go back through the coin&#39;s entire
+&gt; history of transfers, and make sure that every transaction on the list is
+&gt; indeed linked into the &quot;timestamp&quot; block chain? Or can she just do the
+&gt; latest one?</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">The recipient just needs to verify it back to a depth that is sufficiently far back in the block chain, which will often only require a depth of 2 transactions.  All transactions before that can be discarded.</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">&gt; Do the timestamp nodes check transactions, making sure that
+&gt; the previous transaction on a coin is in the chain, thereby enforcing
+&gt; the rule that all transactions in the chain represent valid coins?</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">Right, exactly.  When a node receives a block, it checks the signatures of every transaction in it against previous transactions in blocks.  Blocks can only contain transactions that depend on valid transactions in previous blocks or the same block.  Transaction C could depend on transaction B in the same block and B depends on transaction A in an earlier block.</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">&gt; Sorry about all the questions, but as I said this does seem to be a
+&gt; very promising and original idea, and I am looking forward to seeing
+&gt; how the concept is further developed. It would be helpful to see a more
+&gt; process oriented description of the idea, with concrete details of the
+&gt; data structures for the various objects (coins, blocks, transactions),
+&gt; the data which is included in messages, and algorithmic descriptions
+&gt; of the procedures for handling the various events which would occur in
+&gt; this system. You mentioned that you are working on an implementation,
+&gt; but I think a more formal, text description of the system would be a
+&gt; helpful next step.</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">I appreciate your questions.  I actually did this kind of backwards.  I had to write all the code before I could convince myself that I could solve every problem, then I wrote the paper.  I think I will be able to release the code sooner than I could write a detailed spec.  You&#39;re already right about most of your assumptions where you filled in the blanks.</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">Satoshi Nakamoto</p>
+      <p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">---------------------------------------------------------------------
+The Cryptography Mailing List
+Unsubscribe by sending &quot;unsubscribe cryptography&quot; to majordomo at metzdowd.com</p>
+    </section>
+    <section aria-label="Archival Provenance" style="margin:0 0 22px;">
+      <h2 style="font-size:14px;margin:0 0 10px;color:#F9BA56;font-family:monospace;text-transform:uppercase;">Archival Provenance &amp; Verification Record</h2>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;background:#0F141C;border:1px solid #2B374A;">
+        <thead>
+          <tr>
+            <th style="text-align:left;padding:8px 10px;border:1px solid #2B374A;color:#F9BA56;">Field</th>
+            <th style="text-align:left;padding:8px 10px;border:1px solid #2B374A;color:#F9BA56;">Value</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Archive ID</td><td style="padding:8px 10px;border:1px solid #2B374A;"><code>email-11</code></td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Author</td><td style="padding:8px 10px;border:1px solid #2B374A;">Satoshi Nakamoto</td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Canonical UTC Time</td><td style="padding:8px 10px;border:1px solid #2B374A;"><code>2008-11-09T01:58:48Z</code> (T-55D TO GENESIS)</td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Beijing Time (+08:00)</td><td style="padding:8px 10px;border:1px solid #2B374A;">2008-11-09 09:58 +08:00</td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Source Platform</td><td style="padding:8px 10px;border:1px solid #2B374A;">MAILING LIST</td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Topic Tags</td><td style="padding:8px 10px;border:1px solid #2B374A;">primary-archive</td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Verification Status</td><td style="padding:8px 10px;border:1px solid #2B374A;">Verified 2008–2010 Satoshi Nakamoto primary writing included in the 581-record baseline archive.</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <p style="font-size:13px;color:#94A3B8;margin:0 0 16px;">
+      Curated in the bhbtc.xyz 2008–2010 Satoshi Nakamoto Primary Source Archive maintained by Beihai (@bhbtc1337). Index metadata is published under CC BY 4.0 with link-only provenance and makes no identity claim about Satoshi Nakamoto.
+    </p>
     <p style="font-size:14px;margin:0;">
       <a href="/#archive?id=email-11" style="color:#F7931A;">Open in Satoshi Archive Workstation →</a>
       &nbsp;·&nbsp;
       <a href="http://www.metzdowd.com/pipermail/cryptography/2008-November/014832.html" rel="noopener noreferrer" style="color:#94A3B8;">Original Source</a>
+      &nbsp;·&nbsp;
+      <a href="/data/satoshi-archive-index.json" style="color:#94A3B8;">Archive Index JSON</a>
     </p>
   </main>
 </body>

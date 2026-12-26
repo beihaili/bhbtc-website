@@ -111,8 +111,92 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!llms\\.txt$|robots\\.txt$|sitemap\\.xml$|favicon\\.svg$|ai/|data/|q/|og/|assets/|images/).*)",
+      "source": "/((?!llms\\.txt$|robots\\.txt$|sitemap\\.xml$|favicon\\.svg$|ai/|data/|q/|og/|assets/|images/|writing/?$|projects/?$|about/?$|contact/?$|writing/(?:boss-challenge-route-builder|boss-challenge-lightning-node|boss-challenge-coin-selection|default-no-trust|mom-asked-to-withdraw|night-of-312|fomo-and-shortcuts|coolest-bitcoin-transaction|bitcoin-history-intro|web3-learning-path|bitcoin-philosophy|open-source-spirit)/?$).*)",
       "destination": "/index.html"
+    },
+    {
+      "source": "/writing",
+      "destination": "/writing/index.html"
+    },
+    {
+      "source": "/writing/",
+      "destination": "/writing/index.html"
+    },
+    {
+      "source": "/projects",
+      "destination": "/projects/index.html"
+    },
+    {
+      "source": "/projects/",
+      "destination": "/projects/index.html"
+    },
+    {
+      "source": "/about",
+      "destination": "/about/index.html"
+    },
+    {
+      "source": "/about/",
+      "destination": "/about/index.html"
+    },
+    {
+      "source": "/contact",
+      "destination": "/contact/index.html"
+    },
+    {
+      "source": "/contact/",
+      "destination": "/contact/index.html"
+    },
+    {
+      "source": "/writing/boss-challenge-route-builder",
+      "destination": "/writing/boss-challenge-route-builder/index.html"
+    },
+    {
+      "source": "/writing/boss-challenge-lightning-node",
+      "destination": "/writing/boss-challenge-lightning-node/index.html"
+    },
+    {
+      "source": "/writing/boss-challenge-coin-selection",
+      "destination": "/writing/boss-challenge-coin-selection/index.html"
+    },
+    {
+      "source": "/writing/default-no-trust",
+      "destination": "/writing/default-no-trust/index.html"
+    },
+    {
+      "source": "/writing/mom-asked-to-withdraw",
+      "destination": "/writing/mom-asked-to-withdraw/index.html"
+    },
+    {
+      "source": "/writing/night-of-312",
+      "destination": "/writing/night-of-312/index.html"
+    },
+    {
+      "source": "/writing/fomo-and-shortcuts",
+      "destination": "/writing/fomo-and-shortcuts/index.html"
+    },
+    {
+      "source": "/writing/coolest-bitcoin-transaction",
+      "destination": "/writing/coolest-bitcoin-transaction/index.html"
+    },
+    {
+      "source": "/writing/bitcoin-history-intro",
+      "destination": "/writing/bitcoin-history-intro/index.html"
+    },
+    {
+      "source": "/writing/web3-learning-path",
+      "destination": "/writing/web3-learning-path/index.html"
+    },
+    {
+      "source": "/writing/bitcoin-philosophy",
+      "destination": "/writing/bitcoin-philosophy/index.html"
+    },
+    {
+      "source": "/writing/open-source-spirit",
+      "destination": "/writing/open-source-spirit/index.html"
+    },
+    {
+      "source": "/q/:id",
+      "destination": "/q/:id/index.html"
     },
     {
       "source": "/ai/",

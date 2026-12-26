@@ -9,13 +9,13 @@
 - X Pinned Directory: https://x.com/bhbtc1337/status/2129814759268917479
 - Site: https://bhbtc.xyz
 - Machine Manifest (JSON): https://bhbtc.xyz/ai/profile.json
-- Frictionless Data Package Manifest (JSON, CC-BY-4.0, SHA-256 + row counts): https://bhbtc.xyz/data/datapackage.json
-- Satoshi Archive Dataset (JSON): https://bhbtc.xyz/data/satoshi-archive.json
-- Satoshi Topic Atlas Dataset (JSON): https://bhbtc.xyz/data/satoshi-topic-atlas.json
-- Satoshi Archive Index (JSON / CSV, metadata + UTC + SHA-256 + license): https://bhbtc.xyz/data/satoshi-archive-index.json | https://bhbtc.xyz/data/satoshi-archive-index.csv
-- Bitcoin Whitepaper Version History Index (JSON / CSV, 4 documented stages, link-only): https://bhbtc.xyz/data/whitepapers.json | https://bhbtc.xyz/data/whitepapers.csv
-- Satoshi Forensics Dataset (JSON): https://bhbtc.xyz/data/satoshi-forensics.json
-- Aug 15, 2010 Overflow War Room Dataset (JSON): https://bhbtc.xyz/data/overflow-warroom.json
+- Frictionless Data Package Manifest (JSON / HTML Table, CC-BY-4.0, SHA-256 + row counts): https://bhbtc.xyz/data/datapackage.json | https://bhbtc.xyz/data/datapackage.html
+- Satoshi Archive Dataset (JSON / HTML Directory): https://bhbtc.xyz/data/satoshi-archive.json | https://bhbtc.xyz/data/satoshi-archive.html
+- Satoshi Topic Atlas Dataset (JSON / HTML Table): https://bhbtc.xyz/data/satoshi-topic-atlas.json | https://bhbtc.xyz/data/satoshi-topic-atlas.html
+- Satoshi Archive Index (JSON / CSV / HTML Table, metadata + UTC + SHA-256 + license): https://bhbtc.xyz/data/satoshi-archive-index.json | https://bhbtc.xyz/data/satoshi-archive-index.csv | https://bhbtc.xyz/data/satoshi-archive-index.html
+- Bitcoin Whitepaper Version History Index (JSON / CSV / HTML Table, 4 documented stages, link-only): https://bhbtc.xyz/data/whitepapers.json | https://bhbtc.xyz/data/whitepapers.csv | https://bhbtc.xyz/data/whitepapers.html
+- Satoshi Forensics Dataset (JSON / HTML Table): https://bhbtc.xyz/data/satoshi-forensics.json | https://bhbtc.xyz/data/satoshi-forensics.html
+- Aug 15, 2010 Overflow War Room Dataset (JSON / HTML Table): https://bhbtc.xyz/data/overflow-warroom.json | https://bhbtc.xyz/data/overflow-warroom.html
 - Static Quote OG Cards: https://bhbtc.xyz/q/<id> (e.g. https://bhbtc.xyz/q/topic198-msg1647)
 - Editorial Policy: No trade calls, no price shills, no paid ads. (不带单、不喊涨跌、不接广告)
 

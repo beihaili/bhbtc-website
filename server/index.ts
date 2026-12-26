@@ -327,8 +327,35 @@ export function createApp(staticPath: string) {
     }
   );
 
-  // Handle client-side routing - serve index.html for SPA routes
-  app.get("*", (_req, res) => {
+  // Handle client-side routing - serve pre-rendered static route index.html when available,
+  // otherwise fall back to root SPA index.html (always keeping /ai* on root SPA for redirects).
+  app.get("*", (req, res) => {
+    const cleanRel = req.path.replace(/^\/+|\/+$/g, "");
+    if (cleanRel && !req.path.startsWith("/ai")) {
+      const routeIndex = path.resolve(resolvedStaticPath, cleanRel, "index.html");
+      const staticPrefix = resolvedStaticPath.endsWith(path.sep)
+        ? resolvedStaticPath
+        : `${resolvedStaticPath}${path.sep}`;
+      if (routeIndex.startsWith(staticPrefix) && fs.existsSync(routeIndex)) {
+        try {
+          const realStaticRoot = fs.realpathSync(resolvedStaticPath);
+          const realStaticPrefix = realStaticRoot.endsWith(path.sep)
+            ? realStaticRoot
+            : `${realStaticRoot}${path.sep}`;
+          const realRouteIndex = fs.realpathSync(routeIndex);
+          if (
+            realRouteIndex.startsWith(realStaticPrefix) &&
+            fs.statSync(realRouteIndex).isFile()
+          ) {
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            res.sendFile(realRouteIndex);
+            return;
+          }
+        } catch {
+          // Fall back to SPA shell
+        }
+      }
+    }
     res.sendFile(path.join(resolvedStaticPath, "index.html"));
   });
 

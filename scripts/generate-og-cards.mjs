@@ -12,7 +12,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname =
+  import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url));
+const HTML_ONLY = process.argv.includes("--html-only");
 const REPO_ROOT = path.resolve(__dirname, "..");
 
 const ARCHIVE_JSON_PATH = path.join(
@@ -514,6 +516,29 @@ function buildQuoteStaticHtmlPage(entry) {
   const safeRedirectJs = JSON.stringify(redirectTarget).replace(/</g, "\\u003c");
   const title = `${entry.author} (${entry.timestampUtc.slice(0, 10)}) — ${entry.threadTitle} | bhbtc.xyz`;
   const description = `"${excerpt}" — ${entry.timestampBeijing} (${safeId}) · 2008–2010 Satoshi Primary Source Archive`;
+  const dayStamp = formatBitcoinDayStamp(
+    entry.bitcoinDay,
+    entry.disputedOutlier
+  );
+  const platformLabel = getPlatformLabel(entry);
+  const fullParagraphs = String(entry.text || excerpt)
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map(
+      (p) =>
+        `<p style="margin:0 0 12px;color:#E2E8F0;white-space:pre-line;">${escapeHtml(p)}</p>`
+    )
+    .join("\n      ");
+  const verificationStatus = entry.disputedOutlier
+    ? "Disputed 2014 outlier (isolated from 2008–2010 Satoshi baseline statistics; suspected account compromise on P2P Foundation)."
+    : entry.isSatoshi
+      ? "Verified 2008–2010 Satoshi Nakamoto primary writing included in the 581-record baseline archive."
+      : "Peer primary-source reply preserved alongside Satoshi Nakamoto threads for historical debate context.";
+  const tagsLine =
+    Array.isArray(entry.tags) && entry.tags.length > 0
+      ? entry.tags.join(", ")
+      : "primary-archive";
 
   return `<!doctype html>
 <html lang="en">
@@ -540,18 +565,54 @@ function buildQuoteStaticHtmlPage(entry) {
   <meta name="twitter:description" content="${escapeHtml(description)}" />
   <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}" />
 
-  <meta http-equiv="refresh" content="0;url=${escapeHtml(redirectTarget)}" />
   <script>window.location.replace(${safeRedirectJs});</script>
 </head>
-<body style="margin:0;padding:32px;background:#0F141C;color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;line-height:1.6;">
-  <main style="max-width:760px;margin:0 auto;background:#161D29;border:1px solid #2B374A;border-top:4px solid #F7931A;border-radius:12px;padding:28px;">
+<body style="margin:0;padding:32px 16px;background:#0F141C;color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;line-height:1.65;">
+  <main style="max-width:820px;margin:0 auto;background:#161D29;border:1px solid #2B374A;border-top:4px solid #F7931A;border-radius:12px;padding:28px;">
+    <nav aria-label="Archive navigation" style="display:flex;flex-wrap:wrap;gap:14px;font-size:13px;margin:0 0 18px;padding-bottom:12px;border-bottom:1px solid #2B374A;">
+      <a href="/" style="color:#F9BA56;text-decoration:none;">Home Workstation</a>
+      <a href="/data/satoshi-archive.html" style="color:#CBD5E1;text-decoration:none;">Archive Quote Directory</a>
+      <a href="/data/satoshi-archive-index.html" style="color:#CBD5E1;text-decoration:none;">582-Entry Metadata Table</a>
+      <a href="/data/whitepapers.html" style="color:#CBD5E1;text-decoration:none;">Whitepaper History Table</a>
+      <a href="/writing" style="color:#CBD5E1;text-decoration:none;">Research Writing</a>
+      <a href="/llms.txt" style="color:#CBD5E1;text-decoration:none;">llms.txt</a>
+    </nav>
     <p style="font-family:monospace;font-size:13px;color:#F9BA56;margin:0 0 8px;">${escapeHtml(entry.author)} · ${escapeHtml(entry.timestampBeijing)} · #${escapeHtml(safeId)}</p>
     <h1 style="font-size:22px;margin:0 0 16px;">${escapeHtml(entry.threadTitle)}</h1>
     <blockquote style="margin:0 0 20px;padding:14px 18px;border-left:3px solid #F9BA56;background:#0F141C;color:#FFF7E8;">${escapeHtml(excerpt)}</blockquote>
+    <section aria-label="Full Primary Record Text" style="margin:0 0 22px;padding:16px 18px;background:#111722;border:1px solid #2B374A;border-radius:8px;font-size:14px;">
+      <h2 style="font-size:14px;margin:0 0 10px;color:#F9BA56;font-family:monospace;text-transform:uppercase;">Primary Source Transcript</h2>
+      ${fullParagraphs}
+    </section>
+    <section aria-label="Archival Provenance" style="margin:0 0 22px;">
+      <h2 style="font-size:14px;margin:0 0 10px;color:#F9BA56;font-family:monospace;text-transform:uppercase;">Archival Provenance &amp; Verification Record</h2>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;background:#0F141C;border:1px solid #2B374A;">
+        <thead>
+          <tr>
+            <th style="text-align:left;padding:8px 10px;border:1px solid #2B374A;color:#F9BA56;">Field</th>
+            <th style="text-align:left;padding:8px 10px;border:1px solid #2B374A;color:#F9BA56;">Value</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Archive ID</td><td style="padding:8px 10px;border:1px solid #2B374A;"><code>${escapeHtml(safeId)}</code></td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Author</td><td style="padding:8px 10px;border:1px solid #2B374A;">${escapeHtml(entry.author)}</td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Canonical UTC Time</td><td style="padding:8px 10px;border:1px solid #2B374A;"><code>${escapeHtml(entry.timestampUtc)}</code> (${escapeHtml(dayStamp)})</td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Beijing Time (+08:00)</td><td style="padding:8px 10px;border:1px solid #2B374A;">${escapeHtml(entry.timestampBeijing)}</td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Source Platform</td><td style="padding:8px 10px;border:1px solid #2B374A;">${escapeHtml(platformLabel)}</td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Topic Tags</td><td style="padding:8px 10px;border:1px solid #2B374A;">${escapeHtml(tagsLine)}</td></tr>
+          <tr><td style="padding:8px 10px;border:1px solid #2B374A;">Verification Status</td><td style="padding:8px 10px;border:1px solid #2B374A;">${escapeHtml(verificationStatus)}</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <p style="font-size:13px;color:#94A3B8;margin:0 0 16px;">
+      Curated in the bhbtc.xyz 2008–2010 Satoshi Nakamoto Primary Source Archive maintained by Beihai (@bhbtc1337). Index metadata is published under CC BY 4.0 with link-only provenance and makes no identity claim about Satoshi Nakamoto.
+    </p>
     <p style="font-size:14px;margin:0;">
       <a href="${escapeHtml(redirectTarget)}" style="color:#F7931A;">Open in Satoshi Archive Workstation →</a>
       &nbsp;·&nbsp;
       <a href="${escapeHtml(safeSourceUrl)}" rel="noopener noreferrer" style="color:#94A3B8;">Original Source</a>
+      &nbsp;·&nbsp;
+      <a href="/data/satoshi-archive-index.json" style="color:#94A3B8;">Archive Index JSON</a>
     </p>
   </main>
 </body>
@@ -754,6 +815,19 @@ async function main() {
 
   fs.mkdirSync(OG_QUOTES_DIR, { recursive: true });
   fs.mkdirSync(Q_PAGES_DIR, { recursive: true });
+
+  if (HTML_ONLY) {
+    for (const entry of ogEntries) {
+      const safeId = assertSafeQuoteId(entry.id);
+      const htmlPath = path.join(Q_PAGES_DIR, safeId, "index.html");
+      fs.mkdirSync(path.dirname(htmlPath), { recursive: true });
+      fs.writeFileSync(htmlPath, buildQuoteStaticHtmlPage(entry), "utf8");
+    }
+    console.log(
+      `[generate-og-cards] Regenerated ${ogEntries.length} static /q/<id>/index.html pages (--html-only).`
+    );
+    return;
+  }
 
   const chromeBin = findChromeBinary();
   const browser = await launchCdpBrowser(chromeBin);

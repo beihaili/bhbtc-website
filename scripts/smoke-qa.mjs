@@ -366,7 +366,7 @@ async function main() {
       while (Date.now() < waitDeadline) {
         const ready = (
           await browser.send("Runtime.evaluate", {
-            expression: `Boolean(document.querySelector("h1")?.textContent?.trim() || (document.body?.innerText || "").includes("页面遇到了意外错误"))`,
+            expression: `Boolean(!document.querySelector('[data-prerendered="true"]') && (document.querySelector("h1")?.textContent?.trim() || (document.body?.innerText || "").includes("页面遇到了意外错误")))`,
             returnByValue: true,
           })
         ).result.value;

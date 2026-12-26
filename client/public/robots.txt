@@ -1,8 +1,27 @@
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
 User-agent: *
 Allow: /
 
 # Machine-readable agent entry points
 # https://bhbtc.xyz/llms.txt
 # https://bhbtc.xyz/ai/profile.json
+# https://bhbtc.xyz/data/datapackage.json
 
 Sitemap: https://bhbtc.xyz/sitemap.xml

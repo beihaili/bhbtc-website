@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bitcoin Whitepaper Version History Index (2008–2009) | bhbtc.xyz</title>
+  <meta name="description" content="Static HTML sibling table for whitepapers.json and whitepapers.csv: four documented Bitcoin whitepaper stages and two witness copies with UTC timestamps, byte counts, and SHA-256/MD5 digests." />
+  <link rel="canonical" href="https://bhbtc.xyz/data/whitepapers.html" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="alternate" type="text/plain" title="LLMs Index" href="/llms.txt" />
+  <link rel="alternate" type="application/json" title="Frictionless Data Package" href="/data/datapackage.json" />
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; padding: 24px 16px 48px; background: #0f141c; color: #e6edf3; font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif; line-height: 1.6; }
+    main { max-width: 1120px; margin: 0 auto; }
+    header { border-bottom: 1px solid #2b374a; padding-bottom: 16px; margin-bottom: 24px; }
+    nav { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; margin-bottom: 14px; }
+    a { color: #f9ba56; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .eyebrow { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #f7931a; letter-spacing: 0.04em; text-transform: uppercase; }
+    h1 { margin: 8px 0 10px; font-size: 28px; line-height: 1.25; color: #f8fafc; }
+    h2 { margin: 28px 0 12px; font-size: 19px; color: #f8fafc; }
+    p { margin: 0 0 12px; color: #cbd5e1; max-width: 900px; }
+    .meta-box { background: #161d29; border: 1px solid #2b374a; border-left: 4px solid #f7931a; border-radius: 8px; padding: 14px 18px; margin: 16px 0 24px; font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; background: #161d29; border: 1px solid #2b374a; font-size: 13px; }
+    th, td { border: 1px solid #2b374a; padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #111722; color: #f9ba56; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #f8fafc; word-break: break-all; }
+    footer { margin-top: 36px; border-top: 1px solid #2b374a; padding-top: 16px; font-size: 13px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <nav aria-label="Site navigation">
+      <a href="/">Home Workstation</a>
+      <a href="/writing">Research Writing</a>
+      <a href="/projects">Open-Source Projects</a>
+      <a href="/about">About</a>
+      <a href="/contact">Contact</a>
+      <a href="/data/datapackage.html">Data Package</a>
+      <a href="/data/whitepapers.html">Whitepapers Table</a>
+      <a href="/data/satoshi-archive-index.html">Archive Index Table</a>
+      <a href="/llms.txt">llms.txt</a>
+    </nav>
+    <div class="eyebrow">PRIMARY-SOURCE DATASET · CC BY 4.0 · LINK-ONLY INDEX</div>
+    <h1>Bitcoin Whitepaper Version History Index (2008–2009)</h1>
+    <p>Structured historical index covering the four documented Bitcoin whitepaper stages from the October 31, 2008 announcement to the canonical bitcoin.org 9-page PDF, plus two preserved witness copies. Every cryptographic digest and PDF CreationDate timestamp is cross-referenced directly to public primary sources without re-hosting third-party PDFs.</p>
+    <div class="meta-box">
+      <strong>Machine-Readable Downloads &amp; Sibling Endpoints:</strong> <a href="/data/whitepapers.json">whitepapers.json</a> · <a href="/data/whitepapers.csv">whitepapers.csv</a> · <a href="/data/datapackage.json">datapackage.json</a> · <a href="/q/email-1">email-1 Quote Card</a><br />
+      <strong>Provenance &amp; License:</strong> Hashes, byte lengths, page counts, and PDF CreationDate values for the three surviving PDFs (StealthMonger 8p, Bohm NB1 9p, bitcoin.org canonical 9p) were computed directly from the linked public files on 2026-12-26. This dataset makes no identity claim about Satoshi Nakamoto.
+    </div>
+  </header>
+  <section>
+  <h2>Documented Whitepaper Stages (4 Stages)</h2>
+  <div style="overflow-x:auto;">
+    <table>
+      <thead>
+        <tr><th>stage_id</th><th>order</th><th>label</th><th>timestamp_utc</th><th>pages</th><th>size_bytes</th><th>sha256</th><th>md5</th><th>source_links</th><th>section_6_fee_note</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>oct-2008-announcement</code></td>
+          <td>1</td>
+          <td>Oct 2008 Announcement</td>
+          <td><code>2008-10-31T18:10:00Z</code></td>
+          <td>N/A</td>
+          <td>N/A</td>
+          <td><code>N/A</code></td>
+          <td><code>N/A</code></td>
+          <td><a href="https://www.metzdowd.com/pipermail/cryptography/2008-October/014810.html" rel="noopener noreferrer">Source</a> · <a href="https://bhbtc.xyz/q/email-1" rel="noopener noreferrer">Corroborating</a></td>
+          <td>Email announcement links http://www.bitcoin.org/bitcoin.pdf without attaching a fixed PDF binary; surviving early PDF hash is recorded under witness_copies (StealthMonger).</td>
+        </tr>
+        <tr>
+          <td><code>nov-2008-early</code></td>
+          <td>2</td>
+          <td>Nov 2008 Early Revision (Bohm NB1)</td>
+          <td><code>2008-11-11T16:00:34Z</code></td>
+          <td>9</td>
+          <td>184366</td>
+          <td><code>e6cc7c952c688b234f9872c3e2f50060ae6556fd27925cba503c6460048e50a9</code></td>
+          <td><code>N/A</code></td>
+          <td><a href="https://github.com/NicholasBohm/Emails/blob/main/bitcoin-nb1.pdf" rel="noopener noreferrer">Source</a> · <a href="https://bitcoindefense.org/assets/documents/Witness-Statement-of-Nicholas-Bohm.pdf" rel="noopener noreferrer">Corroborating</a></td>
+          <td>Adds the Section 6 transaction fee transition paragraph absent from the 8-page StealthMonger copy (Oct 3, 2008 metadata / Nov 2, 2008 download).</td>
+        </tr>
+        <tr>
+          <td><code>mar-2009-export</code></td>
+          <td>3</td>
+          <td>Mar 2009 SourceForge Export</td>
+          <td><code>2009-03-24T17:50:18Z</code></td>
+          <td>9</td>
+          <td>184292</td>
+          <td><code>b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553</code></td>
+          <td><code>d56d71ecadf2137be09d8b1d35c6c042</code></td>
+          <td><a href="https://web.archive.org/web/20091128203045if_/http://sourceforge.net:80/api/file/index/project-id/244765/rss" rel="noopener noreferrer">Source</a> · <a href="https://satoshitimes.com/whitepapers/" rel="noopener noreferrer">Corroborating</a></td>
+          <td>SourceForge RSS filesize (184292) and MD5 (d56d71ecadf2137be09d8b1d35c6c042) match bitcoin.org/bitcoin.pdf byte-for-byte.</td>
+        </tr>
+        <tr>
+          <td><code>bitcoin-org-canonical</code></td>
+          <td>4</td>
+          <td>bitcoin.org Canonical PDF</td>
+          <td><code>2009-03-24T17:33:15Z</code></td>
+          <td>9</td>
+          <td>184292</td>
+          <td><code>b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553</code></td>
+          <td><code>d56d71ecadf2137be09d8b1d35c6c042</code></td>
+          <td><a href="https://bitcoin.org/bitcoin.pdf" rel="noopener noreferrer">Source</a> · <a href="https://thebitcoinwhitepapers.com/" rel="noopener noreferrer">Corroborating</a></td>
+          <td>Revises Section 6 fee paragraph to conditional wording and adjusts abstract and Section 8 SPV wording (~53 word edits vs Bohm NB1).</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+<section>
+  <h2>Preserved Witness Copies (2 Witness Records)</h2>
+  <div style="overflow-x:auto;">
+    <table>
+      <thead>
+        <tr><th>copy_id</th><th>label</th><th>title_at_stage</th><th>timestamp_utc</th><th>pages</th><th>size_bytes</th><th>sha256</th><th>source_links</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>aug-2008-private-draft</code></td>
+          <td>Aug 2008 Private Draft (PDF lost; email abstract survives)</td>
+          <td>Electronic Cash Without a Trusted Third Party</td>
+          <td><code>2008-08-20T00:00:00Z</code></td>
+          <td>N/A</td>
+          <td>N/A</td>
+          <td><code>N/A</code></td>
+          <td><a href="https://s3.documentcloud.org/documents/24439625/adam-back-exhibit-ab1-1.pdf" rel="noopener noreferrer">Source</a> · <a href="https://gwern.net/doc/bitcoin/2008-nakamoto#emails" rel="noopener noreferrer">Corroborating</a></td>
+        </tr>
+        <tr>
+          <td><code>oct-2008-stealthmonger-8p</code></td>
+          <td>Oct 3, 2008 PDF / Nov 2, 2008 Local Download (StealthMonger 8-page copy)</td>
+          <td>Bitcoin: A Peer-to-Peer Electronic Cash System</td>
+          <td><code>2008-10-03T20:49:58Z</code></td>
+          <td>8</td>
+          <td>183697</td>
+          <td><code>427c63b364c6db914cf23072a09ffd53ee078397b7c6ab2d604e12865a982faa</code></td>
+          <td><a href="https://gwern.net/doc/bitcoin/2008-10-03-nakamoto-bitcoindraft.pdf" rel="noopener noreferrer">Source</a> · <a href="https://www.metzdowd.com/pipermail/cryptography/2015-January/024438.html" rel="noopener noreferrer">Corroborating</a></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+  <footer>
+    <p>Maintained by Beihai (@bhbtc1337 / GitHub beihaili) on <a href="/">https://bhbtc.xyz/</a>. Index metadata is published under CC BY 4.0; no third-party copyrighted PDFs or scans are re-hosted. Policy: No trade calls, no price shills, no paid ads.</p>
+    <p><a href="/data/datapackage.json">datapackage.json</a> · <a href="/data/whitepapers.html">whitepapers.html</a> · <a href="/data/satoshi-archive-index.html">satoshi-archive-index.html</a> · <a href="/data/satoshi-archive.html">satoshi-archive.html</a> · <a href="/data/satoshi-forensics.html">satoshi-forensics.html</a> · <a href="/data/overflow-warroom.html">overflow-warroom.html</a> · <a href="/data/satoshi-topic-atlas.html">satoshi-topic-atlas.html</a></p>
+  </footer>
+</main>
+</body>
+</html>
