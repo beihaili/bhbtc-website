@@ -37,7 +37,7 @@ const HTML_ESCAPE_MAP = Object.freeze({
 
 export const SAFE_POST_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
 const DISALLOWED_PRERENDER_URL_CHARS_RE =
-  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\\]/;
+  /[\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff\\]/;
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
@@ -54,14 +54,30 @@ export function assertSafePrerenderUrl(rawUrl, label = "url") {
   if (
     typeof rawUrl !== "string" ||
     !rawUrl.trim() ||
+    rawUrl.includes("\\") ||
     DISALLOWED_PRERENDER_URL_CHARS_RE.test(rawUrl)
   ) {
     throw new Error(`Unsafe URL for ${label}: ${String(rawUrl)}`);
   }
   const trimmed = rawUrl.trim();
   if (trimmed.startsWith("/")) {
-    if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+    if (
+      trimmed.startsWith("//") ||
+      trimmed.startsWith("/\\") ||
+      trimmed.includes("\\")
+    ) {
       throw new Error(`Protocol-relative URL rejected for ${label}: ${rawUrl}`);
+    }
+    let resolvedRelative;
+    try {
+      resolvedRelative = new URL(trimmed, SITE_ORIGIN);
+    } catch {
+      throw new Error(`Malformed relative URL for ${label}: ${rawUrl}`);
+    }
+    if (resolvedRelative.origin !== SITE_ORIGIN) {
+      throw new Error(
+        `Cross-origin relative URL rejected for ${label}: ${rawUrl}`
+      );
     }
     return trimmed;
   }
@@ -95,26 +111,31 @@ export function assertSafePrerenderUrl(rawUrl, label = "url") {
 
 export function resolvePrerenderOutFile(distRoot, routePath) {
   const resolvedRoot = path.resolve(distRoot);
+  let relSegments;
   if (routePath === "/") {
-    return path.join(resolvedRoot, "index.html");
+    relSegments = ["index.html"];
+  } else {
+    if (
+      typeof routePath !== "string" ||
+      !routePath.startsWith("/") ||
+      routePath.startsWith("//") ||
+      routePath.includes("\\") ||
+      routePath.includes("\0")
+    ) {
+      throw new Error(`Invalid prerender routePath: ${String(routePath)}`);
+    }
+    const relRoute = routePath.slice(1);
+    const segments = relRoute.split("/");
+    if (
+      segments.length === 0 ||
+      segments.some((seg) => !seg || seg === "." || seg === "..")
+    ) {
+      throw new Error(`Unsafe prerender route segments: ${routePath}`);
+    }
+    relSegments = [...segments, "index.html"];
   }
-  if (
-    typeof routePath !== "string" ||
-    !routePath.startsWith("/") ||
-    routePath.includes("\\") ||
-    routePath.includes("\0")
-  ) {
-    throw new Error(`Invalid prerender routePath: ${String(routePath)}`);
-  }
-  const relRoute = routePath.replace(/^\/+/, "");
-  const segments = relRoute.split("/");
-  if (
-    segments.length === 0 ||
-    segments.some((seg) => !seg || seg === "." || seg === "..")
-  ) {
-    throw new Error(`Unsafe prerender route segments: ${routePath}`);
-  }
-  const outFile = path.resolve(resolvedRoot, relRoute, "index.html");
+
+  const outFile = path.resolve(resolvedRoot, ...relSegments);
   const relFromRoot = path.relative(resolvedRoot, outFile);
   if (
     !relFromRoot ||
@@ -125,6 +146,84 @@ export function resolvePrerenderOutFile(distRoot, routePath) {
       `Prerender output escaped dist root: ${routePath} -> ${outFile}`
     );
   }
+
+  // Enforce fs.realpathSync containment on the nearest existing ancestor directory
+  // and reject any symlink component along distRoot -> outFile.
+  let rootLstat;
+  try {
+    rootLstat = fs.lstatSync(resolvedRoot);
+  } catch (err) {
+    if (err?.code === "ENOENT") {
+      return outFile;
+    }
+    throw new Error(
+      `Cannot inspect prerender dist root ${resolvedRoot}: ${err.message}`
+    );
+  }
+  if (rootLstat.isSymbolicLink() || !rootLstat.isDirectory()) {
+    throw new Error(
+      `Prerender dist root must be a real directory (not a symlink): ${resolvedRoot}`
+    );
+  }
+
+  const realRoot = fs.realpathSync(resolvedRoot);
+  const realRootPrefix = realRoot.endsWith(path.sep)
+    ? realRoot
+    : `${realRoot}${path.sep}`;
+
+  let current = resolvedRoot;
+  let nearestExistingDir = resolvedRoot;
+  for (let i = 0; i < relSegments.length; i += 1) {
+    const isFinalFile = i === relSegments.length - 1;
+    current = path.join(current, relSegments[i]);
+    let st;
+    try {
+      st = fs.lstatSync(current);
+    } catch (err) {
+      if (err?.code === "ENOENT") {
+        break;
+      }
+      throw new Error(
+        `Cannot inspect prerender path component ${current}: ${err.message}`
+      );
+    }
+    if (st.isSymbolicLink()) {
+      throw new Error(
+        `Prerender path contains forbidden symlink component: ${current}`
+      );
+    }
+    if (isFinalFile) {
+      if (!st.isFile()) {
+        throw new Error(
+          `Prerender output target is not a regular file: ${current}`
+        );
+      }
+      const realOutFile = fs.realpathSync(current);
+      if (!realOutFile.startsWith(realRootPrefix)) {
+        throw new Error(
+          `Prerender output target escaped dist root via realpath: ${current} -> ${realOutFile}`
+        );
+      }
+    } else {
+      if (!st.isDirectory()) {
+        throw new Error(
+          `Prerender ancestor component is not a directory: ${current}`
+        );
+      }
+      nearestExistingDir = current;
+    }
+  }
+
+  const realNearestDir = fs.realpathSync(nearestExistingDir);
+  if (
+    realNearestDir !== realRoot &&
+    !realNearestDir.startsWith(realRootPrefix)
+  ) {
+    throw new Error(
+      `Prerender ancestor directory escaped dist root via realpath: ${nearestExistingDir} -> ${realNearestDir}`
+    );
+  }
+
   return outFile;
 }
 
@@ -591,8 +690,19 @@ function writeRouteHtml(templateHtml, { routePath, title, description, activePat
 
   const outFile = resolvePrerenderOutFile(DIST_PUBLIC, routePath);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
-  fs.writeFileSync(outFile, finalHtml, "utf8");
-  return outFile;
+  const verifiedOutFile = resolvePrerenderOutFile(DIST_PUBLIC, routePath);
+  const openFlags =
+    fs.constants.O_WRONLY |
+    fs.constants.O_CREAT |
+    fs.constants.O_TRUNC |
+    (fs.constants.O_NOFOLLOW ?? 0);
+  const fd = fs.openSync(verifiedOutFile, openFlags, 0o644);
+  try {
+    fs.writeFileSync(fd, finalHtml, "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+  return verifiedOutFile;
 }
 
 function main() {

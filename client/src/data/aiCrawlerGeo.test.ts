@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createApp } from "../../../server/index";
+import { createApp, hasTraversalOrInvalidEncoding } from "../../../server/index";
 import {
   checkCanonicals,
   checkDatasets,
@@ -894,6 +895,272 @@ describe("Dec-2026 AI-crawler GEO pre-deploy verifier & fixture regressions", ()
       }
     } finally {
       fs.rmSync(tmpStatic, { recursive: true, force: true });
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it("closes all Astra W3-77 Part A PoCs: prerender symlink escape + /\\ redirect, datapackage symlink escape, and %5c/%2e encoding parity", async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "bhbtc-w377-"));
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "bhbtc-w377-out-"));
+    try {
+      // -----------------------------------------------------------------------
+      // PoC 1: scripts/prerender-routes.mjs — resolvePrerenderOutFile symlink containment
+      //        & assertSafePrerenderUrl backslash (/\\evil.example/) rejection
+      // -----------------------------------------------------------------------
+      const prerenderDist = path.join(tmpRoot, "prerender-dist");
+      fs.mkdirSync(path.join(prerenderDist, "writing", "post-ok"), {
+        recursive: true,
+      });
+      fs.writeFileSync(
+        path.join(prerenderDist, "index.html"),
+        "<!doctype html><html><body>ok</body></html>"
+      );
+
+      // Symlink escape PoC: dist/writing/evil -> /tmp/outside
+      fs.symlinkSync(outsideDir, path.join(prerenderDist, "writing", "evil"));
+      expect(() =>
+        resolvePrerenderOutFile(prerenderDist, "/writing/evil")
+      ).toThrow(/symlink/i);
+      expect(() =>
+        resolvePrerenderOutFile(prerenderDist, "/writing/evil/nested")
+      ).toThrow(/symlink/i);
+
+      // Dangling symlink component: dist/writing/dangling -> /tmp/outside/nonexistent
+      fs.symlinkSync(
+        path.join(outsideDir, "nonexistent"),
+        path.join(prerenderDist, "writing", "dangling")
+      );
+      expect(() =>
+        resolvePrerenderOutFile(prerenderDist, "/writing/dangling")
+      ).toThrow(/symlink/i);
+
+      // Final index.html symlink escape: dist/writing/post-sym/index.html -> /tmp/outside/pwn.html
+      const outsideHtml = path.join(outsideDir, "pwn.html");
+      fs.writeFileSync(outsideHtml, "OUTSIDE_PWN");
+      fs.mkdirSync(path.join(prerenderDist, "writing", "post-sym"), {
+        recursive: true,
+      });
+      fs.symlinkSync(
+        outsideHtml,
+        path.join(prerenderDist, "writing", "post-sym", "index.html")
+      );
+      expect(() =>
+        resolvePrerenderOutFile(prerenderDist, "/writing/post-sym")
+      ).toThrow(/symlink/i);
+
+      // Root index.html symlink escape: dist/index.html -> /tmp/outside/pwn.html
+      const rootSymDist = path.join(tmpRoot, "root-sym-dist");
+      fs.mkdirSync(rootSymDist, { recursive: true });
+      fs.symlinkSync(outsideHtml, path.join(rootSymDist, "index.html"));
+      expect(() => resolvePrerenderOutFile(rootSymDist, "/")).toThrow(/symlink/i);
+
+      // Symlinked distRoot itself must also be rejected
+      const symDistRoot = path.join(tmpRoot, "sym-dist-root");
+      fs.symlinkSync(outsideDir, symDistRoot);
+      expect(() => resolvePrerenderOutFile(symDistRoot, "/writing")).toThrow(
+        /symlink/i
+      );
+
+      // Double-leading-slash routePath must be rejected
+      expect(() =>
+        resolvePrerenderOutFile(prerenderDist, "//writing/post-ok")
+      ).toThrow();
+
+      // Legitimate real directories & non-existent children under real distRoot still pass
+      expect(resolvePrerenderOutFile(prerenderDist, "/")).toBe(
+        path.join(path.resolve(prerenderDist), "index.html")
+      );
+      expect(resolvePrerenderOutFile(prerenderDist, "/writing/post-ok")).toBe(
+        path.join(path.resolve(prerenderDist), "writing", "post-ok", "index.html")
+      );
+      expect(resolvePrerenderOutFile(prerenderDist, "/writing/new-post")).toBe(
+        path.join(path.resolve(prerenderDist), "writing", "new-post", "index.html")
+      );
+
+      // WHATWG /\ cross-site redirect & backslash guards in assertSafePrerenderUrl
+      for (const badBackslashUrl of [
+        "/\\evil.example/",
+        "/\\evil.example/phish",
+        "\\evil.example",
+        "\\\\evil.example/",
+        "/path\\with\\backslash",
+        "https://bhbtc.xyz\\@evil.example/",
+      ]) {
+        expect(
+          () => assertSafePrerenderUrl(badBackslashUrl, "w377-url"),
+          `expected assertSafePrerenderUrl to reject ${badBackslashUrl}`
+        ).toThrow();
+      }
+
+      // -----------------------------------------------------------------------
+      // PoC 2: scripts/verify-ai-crawler-geo.mjs — datapackage.json symlink escape
+      //        dist/data/link.csv -> /tmp/outside.csv
+      // -----------------------------------------------------------------------
+      const outsideCsvPath = path.join(outsideDir, "outside.csv");
+      const outsideCsvContent = "id,secret\n1,OUTSIDE_DATASET_SECRET\n";
+      fs.writeFileSync(outsideCsvPath, outsideCsvContent, "utf8");
+      const outsideCsvHash = `sha256:${crypto
+        .createHash("sha256")
+        .update(outsideCsvContent)
+        .digest("hex")}`;
+
+      const symDataDist = path.join(tmpRoot, "sym-data-dist");
+      makeValidFixtureDist(symDataDist);
+      fs.symlinkSync(
+        outsideCsvPath,
+        path.join(symDataDist, "data", "link.csv")
+      );
+      const symDpPath = path.join(symDataDist, "data", "datapackage.json");
+      const symDp = JSON.parse(fs.readFileSync(symDpPath, "utf8"));
+      symDp.resources.push({
+        name: "escaped-link-csv",
+        path: "link.csv",
+        url: "https://bhbtc.xyz/data/link.csv",
+        format: "csv",
+        bytes: Buffer.byteLength(outsideCsvContent),
+        hash: outsideCsvHash,
+        row_count: 1,
+        schema: {
+          fields: [
+            { name: "id", type: "string" },
+            { name: "secret", type: "string" },
+          ],
+        },
+      });
+      fs.writeFileSync(symDpPath, JSON.stringify(symDp), "utf8");
+
+      const symDataRes = checkDatasets(symDataDist);
+      expect(symDataRes.ok).toBe(false);
+      expect(symDataRes.failures.join("\n")).toContain(
+        "escapes data directory via symlink: data/link.csv"
+      );
+
+      // Subdirectory symlink escape: dist/data/ext -> /tmp/outside
+      const symSubdirDist = path.join(tmpRoot, "sym-subdir-dist");
+      makeValidFixtureDist(symSubdirDist);
+      fs.symlinkSync(outsideDir, path.join(symSubdirDist, "data", "ext"));
+      const subDpPath = path.join(symSubdirDist, "data", "datapackage.json");
+      const subDp = JSON.parse(fs.readFileSync(subDpPath, "utf8"));
+      subDp.resources.push({
+        name: "escaped-subdir-csv",
+        path: "ext/outside.csv",
+        url: "https://bhbtc.xyz/data/ext/outside.csv",
+        format: "csv",
+        bytes: Buffer.byteLength(outsideCsvContent),
+        hash: outsideCsvHash,
+        row_count: 1,
+      });
+      fs.writeFileSync(subDpPath, JSON.stringify(subDp), "utf8");
+
+      const symSubdirRes = checkDatasets(symSubdirDist);
+      expect(symSubdirRes.ok).toBe(false);
+      expect(symSubdirRes.failures.join("\n")).toContain(
+        "escapes data directory via symlink: data/ext/outside.csv"
+      );
+
+      // Internal symlink inside data/ (alias.csv -> whitepapers.csv) must also be rejected
+      const internalSymDist = path.join(tmpRoot, "internal-sym-dist");
+      makeValidFixtureDist(internalSymDist);
+      fs.symlinkSync(
+        path.join(internalSymDist, "data", "whitepapers.csv"),
+        path.join(internalSymDist, "data", "alias.csv")
+      );
+      const intDpPath = path.join(internalSymDist, "data", "datapackage.json");
+      const intDp = JSON.parse(fs.readFileSync(intDpPath, "utf8"));
+      const wpCsvBuf = fs.readFileSync(
+        path.join(internalSymDist, "data", "whitepapers.csv")
+      );
+      intDp.resources.push({
+        name: "internal-alias-csv",
+        path: "alias.csv",
+        url: "https://bhbtc.xyz/data/alias.csv",
+        format: "csv",
+        bytes: wpCsvBuf.byteLength,
+        hash: `sha256:${crypto.createHash("sha256").update(wpCsvBuf).digest("hex")}`,
+        row_count: 1,
+      });
+      fs.writeFileSync(intDpPath, JSON.stringify(intDp), "utf8");
+
+      const intSymRes = checkDatasets(internalSymDist);
+      expect(intSymRes.ok).toBe(false);
+      expect(intSymRes.failures.join("\n")).toContain(
+        "must not be a symlink: data/alias.csv"
+      );
+
+      // -----------------------------------------------------------------------
+      // PoC 3: server/index.ts — %5c and %2e percent-encoding parity with %2f
+      // -----------------------------------------------------------------------
+      const parityBlockedPaths = [
+        // Encoded slash (%2f)
+        "/data%2fmissing.json",
+        "/data%2Fmissing.csv",
+        "/data%252fmissing.json",
+        // Encoded backslash (%5c)
+        "/data%5cmissing.json",
+        "/data%5Cmissing.csv",
+        "/foo%255cbar",
+        "/q%5csym-escape%5cindex.html",
+        "/%5cevil.example",
+        // Encoded dot (%2e) — dot-segments, dotfiles, extension obfuscation, double-encoded
+        "/writing/%2e/post-1",
+        "/writing/%2E/post-1",
+        "/writing/%2e%2e/llms.txt",
+        "/writing/%2E%2E/llms.txt",
+        "/writing/.%2e/llms.txt",
+        "/writing/%2e./llms.txt",
+        "/writing/%252e%252e/llms.txt",
+        "/%2eenv",
+        "/data/whitepapers%2ejson",
+        "/missing%2ejson",
+        "/llms%2etxt",
+      ];
+
+      for (const p of parityBlockedPaths) {
+        expect(
+          hasTraversalOrInvalidEncoding(p),
+          `hasTraversalOrInvalidEncoding(${p}) must flag traversal`
+        ).toEqual({ invalidEncoding: false, traversal: true });
+      }
+      expect(hasTraversalOrInvalidEncoding("/q/%E0%A4%A")).toEqual({
+        invalidEncoding: true,
+        traversal: false,
+      });
+      expect(hasTraversalOrInvalidEncoding("/data/whitepapers.json")).toEqual({
+        invalidEncoding: false,
+        traversal: false,
+      });
+
+      // Live Express HTTP verification for %5c / %2e / %2f parity
+      const srvDir = path.join(tmpRoot, "srv-parity");
+      makeValidFixtureDist(srvDir);
+      const app = createApp(srvDir);
+      const server = http.createServer(app);
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve)
+      );
+      const addr = server.address();
+      if (!addr || typeof addr === "string") throw new Error("bad addr");
+      try {
+        for (const p of parityBlockedPaths) {
+          const res = await rawGet(addr.port, p);
+          expect(res.status, `Express HTTP expected 404 for ${p}`).toBe(404);
+          expect(String(res.headers["content-type"] || "")).toContain(
+            "text/plain"
+          );
+          expect(res.body).not.toMatch(/<!doctype html/i);
+        }
+        const malformed = await rawGet(addr.port, "/q/%E0%A4%A");
+        expect(malformed.status).toBe(400);
+
+        const validJson = await rawGet(addr.port, "/data/whitepapers.json");
+        expect(validJson.status).toBe(200);
+        const validHtml = await rawGet(addr.port, "/writing");
+        expect(validHtml.status).toBe(200);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
       fs.rmSync(outsideDir, { recursive: true, force: true });
     }
   });

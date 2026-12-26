@@ -11,6 +11,8 @@ const SAFE_QUOTE_ID_RE = /^[a-zA-Z0-9-]+$/;
 const DOT_SEGMENT_RE = /(?:^|\/)\.\.?(?:\/|$)/;
 const HIDDEN_DOTFILE_RE = /(?:^|\/)\.[^/]+/;
 const ENCODED_SLASH_RE = /%2f/i;
+const ENCODED_BACKSLASH_RE = /%5c/i;
+const ENCODED_DOT_RE = /%2e/i;
 const MISSING_STATIC_ASSET_RE = /^\/(?:ai|data|q|og|assets|images)(?:\/.*)?$/i;
 const LOWER_STATIC_PREFIX_RE = /^\/(?:ai|data|q|og|assets|images)(?:\/|$)/;
 const ROOT_STATIC_FILES = new Set([
@@ -56,13 +58,15 @@ const QUOTE_REDIRECT_CSP = [
   "frame-ancestors 'self'",
 ].join("; ");
 
-function hasTraversalOrInvalidEncoding(rawPath: string): {
+export function hasTraversalOrInvalidEncoding(rawPath: string): {
   invalidEncoding: boolean;
   traversal: boolean;
 } {
   const isSuspicious = (p: string): boolean =>
     CONTROL_OR_INVISIBLE_RE.test(p) ||
     ENCODED_SLASH_RE.test(p) ||
+    ENCODED_BACKSLASH_RE.test(p) ||
+    ENCODED_DOT_RE.test(p) ||
     p.includes("\\") ||
     p.includes("//") ||
     DOT_SEGMENT_RE.test(p) ||

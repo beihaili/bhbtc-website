@@ -160,6 +160,76 @@ function expectedPathForHtmlRel(relPosix) {
   return `/${relPosix}`;
 }
 
+function inspectContainedRealFile(rootDir, realRootDir, targetPath) {
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedTarget = path.resolve(targetPath);
+  const rootPrefix = resolvedRoot.endsWith(path.sep)
+    ? resolvedRoot
+    : `${resolvedRoot}${path.sep}`;
+  const realRootPrefix = realRootDir.endsWith(path.sep)
+    ? realRootDir
+    : `${realRootDir}${path.sep}`;
+
+  if (!resolvedTarget.startsWith(rootPrefix)) {
+    return { ok: false, reason: "outside" };
+  }
+
+  const relFromRoot = path.relative(resolvedRoot, resolvedTarget);
+  const segments = relFromRoot.split(path.sep).filter(Boolean);
+  if (segments.length === 0) {
+    return { ok: false, reason: "outside" };
+  }
+
+  let current = resolvedRoot;
+  for (let i = 0; i < segments.length; i += 1) {
+    current = path.join(current, segments[i]);
+    let st;
+    try {
+      st = fs.lstatSync(current);
+    } catch (err) {
+      if (err?.code === "ENOENT" || err?.code === "ENOTDIR") {
+        return { ok: false, reason: "missing" };
+      }
+      return { ok: false, reason: "unreadable" };
+    }
+    if (st.isSymbolicLink()) {
+      try {
+        const realResolved = fs.realpathSync(resolvedTarget);
+        if (!realResolved.startsWith(realRootPrefix)) {
+          return { ok: false, reason: "symlink-escape", realPath: realResolved };
+        }
+      } catch {
+        return { ok: false, reason: "symlink-escape" };
+      }
+      return { ok: false, reason: "symlink" };
+    }
+    if (i < segments.length - 1 && !st.isDirectory()) {
+      return { ok: false, reason: "missing" };
+    }
+    if (i === segments.length - 1 && !st.isFile()) {
+      return { ok: false, reason: "not-file" };
+    }
+  }
+
+  let realTarget;
+  try {
+    realTarget = fs.realpathSync(resolvedTarget);
+  } catch {
+    return { ok: false, reason: "unreadable" };
+  }
+  if (!realTarget.startsWith(realRootPrefix)) {
+    return { ok: false, reason: "symlink-escape", realPath: realTarget };
+  }
+  try {
+    if (!fs.statSync(realTarget).isFile()) {
+      return { ok: false, reason: "not-file" };
+    }
+  } catch {
+    return { ok: false, reason: "unreadable" };
+  }
+  return { ok: true, realPath: realTarget };
+}
+
 function resolveLocalUrlToFile(distDir, siteOrigin, rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return null;
   let parsed;
@@ -181,28 +251,25 @@ function resolveLocalUrlToFile(distDir, siteOrigin, rawUrl) {
 
   const trimmed = pathname.replace(/^\/+/, "");
   const resolvedDist = path.resolve(distDir);
+  let realDist;
+  try {
+    realDist = fs.realpathSync(resolvedDist);
+  } catch {
+    return null;
+  }
   if (!trimmed) {
     const rootIndex = path.join(resolvedDist, "index.html");
-    return fs.existsSync(rootIndex) && fs.statSync(rootIndex).isFile()
-      ? rootIndex
-      : null;
+    const check = inspectContainedRealFile(resolvedDist, realDist, rootIndex);
+    return check.ok ? rootIndex : null;
   }
 
   const exactCandidate = path.resolve(resolvedDist, trimmed);
-  if (
-    exactCandidate.startsWith(`${resolvedDist}${path.sep}`) &&
-    fs.existsSync(exactCandidate) &&
-    fs.statSync(exactCandidate).isFile()
-  ) {
+  if (inspectContainedRealFile(resolvedDist, realDist, exactCandidate).ok) {
     return exactCandidate;
   }
 
   const dirIndexCandidate = path.resolve(resolvedDist, trimmed, "index.html");
-  if (
-    dirIndexCandidate.startsWith(`${resolvedDist}${path.sep}`) &&
-    fs.existsSync(dirIndexCandidate) &&
-    fs.statSync(dirIndexCandidate).isFile()
-  ) {
+  if (inspectContainedRealFile(resolvedDist, realDist, dirIndexCandidate).ok) {
     return dirIndexCandidate;
   }
 
@@ -964,90 +1031,138 @@ export function checkDatasets(distDir, options = {}) {
   }
 
   // Validate Frictionless datapackage.json integrity
-  const dpPath = path.join(distDir, "data", "datapackage.json");
-  if (!fs.existsSync(dpPath)) {
-    failures.push("Missing data/datapackage.json in dist/");
+  const resolvedDist = path.resolve(distDir);
+  const resolvedDataDir = path.resolve(resolvedDist, "data");
+  const dpPath = path.join(resolvedDataDir, "datapackage.json");
+  let dataDirLstat = null;
+  try {
+    dataDirLstat = fs.lstatSync(resolvedDataDir);
+  } catch {
+    dataDirLstat = null;
+  }
+  if (!dataDirLstat || dataDirLstat.isSymbolicLink() || !dataDirLstat.isDirectory()) {
+    failures.push(
+      dataDirLstat?.isSymbolicLink()
+        ? "data/ directory must not be a symlink"
+        : "Missing data/datapackage.json in dist/"
+    );
   } else {
-    try {
-      const dp = JSON.parse(fs.readFileSync(dpPath, "utf8"));
-      if (dp.profile !== "data-package") {
-        failures.push(
-          `data/datapackage.json invalid profile: ${String(dp.profile)}`
-        );
-      }
-      if (!Array.isArray(dp.resources) || dp.resources.length === 0) {
-        failures.push("data/datapackage.json has no resources");
-      } else {
-        const resolvedDataDir = path.resolve(distDir, "data");
-        const dataDirPrefix = `${resolvedDataDir}${path.sep}`;
-        for (const res of dp.resources) {
-          const targetPath = path.resolve(
-            resolvedDataDir,
-            String(res.path || "")
+    const realDist = fs.realpathSync(resolvedDist);
+    const realDistPrefix = realDist.endsWith(path.sep)
+      ? realDist
+      : `${realDist}${path.sep}`;
+    const realDataDir = fs.realpathSync(resolvedDataDir);
+    const dpCheck = inspectContainedRealFile(resolvedDataDir, realDataDir, dpPath);
+    if (!realDataDir.startsWith(realDistPrefix)) {
+      failures.push("data/ directory escapes dist/ via realpath");
+    } else if (!dpCheck.ok) {
+      failures.push(
+        dpCheck.reason === "symlink-escape" || dpCheck.reason === "symlink"
+          ? "data/datapackage.json must not be a symlink"
+          : "Missing data/datapackage.json in dist/"
+      );
+    } else {
+      try {
+        const dp = JSON.parse(fs.readFileSync(dpCheck.realPath, "utf8"));
+        if (dp.profile !== "data-package") {
+          failures.push(
+            `data/datapackage.json invalid profile: ${String(dp.profile)}`
           );
-          if (
-            !targetPath.startsWith(dataDirPrefix) ||
-            !fs.existsSync(targetPath) ||
-            !fs.statSync(targetPath).isFile()
-          ) {
-            failures.push(
-              `datapackage.json resource missing on disk: data/${res.path}`
-            );
-            continue;
-          }
-          const buf = fs.readFileSync(targetPath);
-          if (res.bytes !== buf.byteLength) {
-            failures.push(
-              `datapackage.json bytes mismatch for ${res.path}: expected ${buf.byteLength}, got ${res.bytes}`
-            );
-          }
-          const actualHash = `sha256:${sha256Hex(buf)}`;
-          if (res.hash !== actualHash) {
-            failures.push(
-              `datapackage.json hash mismatch for ${res.path}: expected ${actualHash}, got ${res.hash}`
-            );
-          }
-          const expectedUrl = `${new URL(siteOrigin).origin}/data/${res.path}`;
-          if (res.url !== expectedUrl) {
-            failures.push(
-              `datapackage.json URL mismatch for ${res.path}: expected ${expectedUrl}, got ${res.url}`
-            );
-          }
-          if (res.format === "csv" && Array.isArray(res.schema?.fields)) {
-            const parsedRows = parseStrictCsv(buf.toString("utf8"));
-            const expectedCols = res.schema.fields.map((f) => f.name);
-            const actualCols = parsedRows[0] || [];
-            if (
-              actualCols.length !== expectedCols.length ||
-              expectedCols.some((col, idx) => actualCols[idx] !== col)
-            ) {
+        }
+        if (!Array.isArray(dp.resources) || dp.resources.length === 0) {
+          failures.push("data/datapackage.json has no resources");
+        } else {
+          for (const res of dp.resources) {
+            const rawResPath = typeof res?.path === "string" ? res.path : "";
+            const resSegments = rawResPath.split("/");
+            const hasUnsafeRelPath =
+              !rawResPath ||
+              rawResPath.startsWith("/") ||
+              rawResPath.includes("\\") ||
+              rawResPath.includes("\0") ||
+              resSegments.some((seg) => !seg || seg === "." || seg === "..");
+            const targetPath = path.resolve(resolvedDataDir, rawResPath);
+            if (hasUnsafeRelPath) {
               failures.push(
-                `datapackage.json CSV schema header mismatch for ${res.path}: expected [${expectedCols.join(",")}], got [${actualCols.join(",")}]`
+                `datapackage.json resource missing on disk: data/${res?.path}`
+              );
+              continue;
+            }
+            const targetCheck = inspectContainedRealFile(
+              resolvedDataDir,
+              realDataDir,
+              targetPath
+            );
+            if (!targetCheck.ok) {
+              if (targetCheck.reason === "symlink-escape") {
+                failures.push(
+                  `datapackage.json resource escapes data directory via symlink: data/${res.path}`
+                );
+              } else if (targetCheck.reason === "symlink") {
+                failures.push(
+                  `datapackage.json resource must not be a symlink: data/${res.path}`
+                );
+              } else {
+                failures.push(
+                  `datapackage.json resource missing on disk: data/${res.path}`
+                );
+              }
+              continue;
+            }
+            const buf = fs.readFileSync(targetCheck.realPath);
+            if (res.bytes !== buf.byteLength) {
+              failures.push(
+                `datapackage.json bytes mismatch for ${res.path}: expected ${buf.byteLength}, got ${res.bytes}`
               );
             }
-          }
-          if (typeof res.row_count === "number") {
-            const text = buf.toString("utf8");
-            let actualRows = null;
-            if (res.format === "csv") {
-              actualRows = Math.max(0, parseStrictCsv(text).length - 1);
-            } else if (res.format === "json") {
-              const parsed = JSON.parse(text);
-              if (Array.isArray(parsed.stages)) actualRows = parsed.stages.length;
-              else if (Array.isArray(parsed.entries)) {
-                actualRows = parsed.entries.length;
+            const actualHash = `sha256:${sha256Hex(buf)}`;
+            if (res.hash !== actualHash) {
+              failures.push(
+                `datapackage.json hash mismatch for ${res.path}: expected ${actualHash}, got ${res.hash}`
+              );
+            }
+            const expectedUrl = `${new URL(siteOrigin).origin}/data/${res.path}`;
+            if (res.url !== expectedUrl) {
+              failures.push(
+                `datapackage.json URL mismatch for ${res.path}: expected ${expectedUrl}, got ${res.url}`
+              );
+            }
+            if (res.format === "csv" && Array.isArray(res.schema?.fields)) {
+              const parsedRows = parseStrictCsv(buf.toString("utf8"));
+              const expectedCols = res.schema.fields.map((f) => f.name);
+              const actualCols = parsedRows[0] || [];
+              if (
+                actualCols.length !== expectedCols.length ||
+                expectedCols.some((col, idx) => actualCols[idx] !== col)
+              ) {
+                failures.push(
+                  `datapackage.json CSV schema header mismatch for ${res.path}: expected [${expectedCols.join(",")}], got [${actualCols.join(",")}]`
+                );
               }
             }
-            if (actualRows !== null && actualRows !== res.row_count) {
-              failures.push(
-                `datapackage.json row_count mismatch for ${res.path}: expected ${actualRows}, got ${res.row_count}`
-              );
+            if (typeof res.row_count === "number") {
+              const text = buf.toString("utf8");
+              let actualRows = null;
+              if (res.format === "csv") {
+                actualRows = Math.max(0, parseStrictCsv(text).length - 1);
+              } else if (res.format === "json") {
+                const parsed = JSON.parse(text);
+                if (Array.isArray(parsed.stages)) actualRows = parsed.stages.length;
+                else if (Array.isArray(parsed.entries)) {
+                  actualRows = parsed.entries.length;
+                }
+              }
+              if (actualRows !== null && actualRows !== res.row_count) {
+                failures.push(
+                  `datapackage.json row_count mismatch for ${res.path}: expected ${actualRows}, got ${res.row_count}`
+                );
+              }
             }
           }
         }
+      } catch (err) {
+        failures.push(`data/datapackage.json parse error: ${err.message}`);
       }
-    } catch (err) {
-      failures.push(`data/datapackage.json parse error: ${err.message}`);
     }
   }
 
