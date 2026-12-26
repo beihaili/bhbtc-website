@@ -11,8 +11,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const __dirname = import.meta.dirname;
+const __dirname = import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const INPUT_PATH = path.join(
   REPO_ROOT,
@@ -743,6 +744,11 @@ function buildClassifier() {
         for (let k = 0; k < ex.length; k++) expandedBranches.push(ex[k]);
       }
       const rid = rules.length;
+      if (rid >= 96) {
+        throw new Error(
+          `TOPIC_RULES exceeds 96-rule 3-word prefilter bitmask limit (got rule #${rid + 1}: ${label})`
+        );
+      }
       const word = rid >>> 5;
       const bit = 1 << (rid & 31);
       const parsedSimple = [];
@@ -853,8 +859,10 @@ function countRuleMatchesUpTo3(rule, lower) {
   }
   re.lastIndex = 0;
   let count = 0;
-  while (re.exec(lower) !== null) {
+  let m;
+  while ((m = re.exec(lower)) !== null) {
     if (++count === 3) break;
+    if (m[0].length === 0) re.lastIndex += 1;
   }
   return count;
 }

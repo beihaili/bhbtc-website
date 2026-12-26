@@ -608,6 +608,121 @@ describe("satoshi-topic-atlas.json deterministic indexer & integrity", () => {
     }
   });
 
+  it("verifies TOPIC_RULES ASCII /gi equivalence, <=96 rule bound, and bit-exact oracle match (Astra P1-2/P1-3/P2-2)", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-oracle-test-"));
+    try {
+      const modPath = path.join(tmpDir, "indexer.mjs");
+      const src = fs
+        .readFileSync(INDEXER_SCRIPT, "utf8")
+        .replace(
+          /\nmain\(\);\s*$/,
+          "\nexport { classifyEntry, stripQuoteLines, TOPIC_RULES, CORE_TOPICS, SCORE_THRESHOLD, ARCHIVE_TAG_TOPIC_MAP };\n"
+        );
+      fs.writeFileSync(modPath, src, "utf8");
+      const mod = await import(modPath);
+
+      let totalRules = 0;
+      for (const [, rules] of mod.TOPIC_RULES) {
+        for (const [label, regex] of rules) {
+          totalRules += 1;
+          expect(regex.flags, `Rule ${label} must use /gi`).toBe("gi");
+          expect(
+            /[^\x00-\x7f]/.test(regex.source),
+            `Rule ${label} must stay ASCII-only for pre-lowercased equivalence`
+          ).toBe(false);
+        }
+      }
+      expect(totalRules).toBeLessThanOrEqual(96);
+
+      const oracleClassify = (
+        entry: { threadTitle?: string; tags?: string[] },
+        ownBody: string
+      ) => {
+        const text = `${entry.threadTitle || ""}\n${ownBody}`;
+        const scores = new Map<string, number>();
+        const termWeights = new Map<string, number>();
+        for (const topic of mod.CORE_TOPICS) {
+          let score = 0;
+          for (const [label, regex, weight] of mod.TOPIC_RULES.get(topic)) {
+            const re = new RegExp(regex.source, regex.flags);
+            let hits = 0;
+            let m;
+            while ((m = re.exec(text)) !== null) {
+              hits += 1;
+              if (hits === 3) break;
+              if (m[0].length === 0) re.lastIndex += 1;
+            }
+            if (hits > 0) {
+              score += hits * weight;
+              termWeights.set(
+                label,
+                Math.max(termWeights.get(label) || 0, weight)
+              );
+            }
+          }
+          if (score > 0) scores.set(topic, score);
+        }
+        for (const tag of entry.tags || []) {
+          const mapped = mod.ARCHIVE_TAG_TOPIC_MAP.get(tag);
+          if (mapped) {
+            const topic = mod.CORE_TOPICS[mapped[0]];
+            scores.set(topic, (scores.get(topic) || 0) + 3.5);
+            termWeights.set(
+              mapped[1],
+              Math.max(termWeights.get(mapped[1]) || 0, 3.5)
+            );
+          }
+        }
+        const topics: string[] = [];
+        let primaryTopic = "general";
+        let primaryScore = 0;
+        for (const topic of mod.CORE_TOPICS) {
+          const score = scores.get(topic) || 0;
+          if (score >= mod.SCORE_THRESHOLD) {
+            topics.push(topic);
+            if (score > primaryScore) {
+              primaryScore = score;
+              primaryTopic = topic;
+            }
+          }
+        }
+        if (topics.length === 0) topics.push("general");
+        const matchedTerms = Array.from(termWeights.entries())
+          .sort((a, b) =>
+            b[1] !== a[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0
+          )
+          .slice(0, 4)
+          .map(([term]) => term);
+        return { topics, primaryTopic, matchedTerms };
+      };
+
+      const advCases = [
+        { threadTitle: "Configure Script", tags: [] },
+        { threadTitle: "bitcoin SCRIPT", tags: ["__proto__"] },
+        { threadTitle: "1\u00a0MB block\nchain", tags: ["spv"] },
+        { threadTitle: "SPV\u212a \u017fcript", tags: [] },
+        { threadTitle: "QUANTUM SHA-256", tags: ["quantum"] },
+        { threadTitle: "reorgconnectblock", tags: [] },
+      ];
+      for (const tc of advCases) {
+        expect(mod.classifyEntry(tc, tc.threadTitle)).toEqual(
+          oracleClassify(tc, tc.threadTitle)
+        );
+      }
+
+      for (const item of archive.items) {
+        if (!item.isSatoshi) continue;
+        const ownBody = mod.stripQuoteLines(item.text);
+        expect(
+          mod.classifyEntry(item, ownBody),
+          `Oracle mismatch on ${item.id}`
+        ).toEqual(oracleClassify(item, ownBody));
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects malformed atlas payloads lacking stats or invalid entries in loadTopicAtlas", async () => {
     resetTopicAtlasCacheForTest();
     const badPayloads = [
