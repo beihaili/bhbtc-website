@@ -1,14 +1,19 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ArchiveDataset } from "./satoshiArchive";
+import type { ArchiveDataset, ArchiveSourcePlatform } from "./satoshiArchive";
 import {
   ATLAS_CORE_TOPICS,
   type AtlasDataset,
+  type AtlasEntry,
+  type AtlasFilterOptions,
+  type AtlasSortMode,
+  type AtlasTopicId,
   computeAtlasSourceBreakdown,
   filterAtlasEntries,
   formatAtlasDayStamp,
@@ -201,6 +206,164 @@ describe("satoshi-topic-atlas.json deterministic indexer & integrity", () => {
     expect(
       resolveMonthFilterForOutlierToggle(atlas.timeline, "2010-07", false)
     ).toBe("2010-07");
+  });
+
+  it("maintains byte-exact SHA-256 parity for satoshi-topic-atlas.json and cached filter/breakdown outputs", () => {
+    const atlasBytes = fs.readFileSync(ATLAS_PATH);
+    expect(atlasBytes.byteLength).toBe(481638);
+    expect(crypto.createHash("sha256").update(atlasBytes).digest("hex")).toBe(
+      "2912babb330e0bc1afb8b9840dcafd81f76756a38bce57ff61dab520236a1319"
+    );
+
+    const compareCodeUnits = (a: string, b: string) =>
+      a < b ? -1 : a > b ? 1 : 0;
+    const referenceFilter = (
+      entries: readonly AtlasEntry[],
+      options: AtlasFilterOptions
+    ): AtlasEntry[] => {
+      const cleaned = (typeof options.query === "string" ? options.query : "")
+        .replace(
+          /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,
+          ""
+        )
+        .trim()
+        .slice(0, 160)
+        .toLowerCase();
+      const terms = cleaned
+        ? Array.from(new Set(cleaned.split(/\s+/).filter(Boolean))).slice(0, 16)
+        : [];
+      return entries
+        .filter((e) => {
+          if (!options.includeOutlier && e.disputedOutlier) return false;
+          if (options.platform !== "all" && e.sourcePlatform !== options.platform)
+            return false;
+          if (options.month && e.month !== options.month) return false;
+          if (options.topic !== "all" && !e.topics.includes(options.topic))
+            return false;
+          if (terms.length > 0) {
+            const hay =
+              `${e.id} ${e.threadTitle} ${e.snippet} ${e.matchedTerms.join(" ")} ${e.timestampUtc}`.toLowerCase();
+            return terms.every((t) => hay.includes(t));
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          if (options.sort === "featured") {
+            if (a.featured !== b.featured) return a.featured ? -1 : 1;
+            return a.timestampUtc < b.timestampUtc
+              ? -1
+              : a.timestampUtc > b.timestampUtc
+                ? 1
+                : compareCodeUnits(a.id, b.id);
+          }
+          if (options.sort === "newest") {
+            return a.timestampUtc > b.timestampUtc
+              ? -1
+              : a.timestampUtc < b.timestampUtc
+                ? 1
+                : compareCodeUnits(a.id, b.id);
+          }
+          return a.timestampUtc < b.timestampUtc
+            ? -1
+            : a.timestampUtc > b.timestampUtc
+              ? 1
+              : compareCodeUnits(a.id, b.id);
+        });
+    };
+
+    const topics: (AtlasTopicId | "all")[] = ["all", ...ATLAS_CORE_TOPICS, "general"];
+    const platforms: (ArchiveSourcePlatform | "all")[] = [
+      "all",
+      "bitcointalk",
+      "p2pfoundation",
+      "email",
+    ];
+    const months: (string | null)[] = [
+      null,
+      "2008-11",
+      "2010-07",
+      "2010-12",
+      "2014-03",
+    ];
+    const sorts: AtlasSortMode[] = ["featured", "oldest", "newest"];
+    const queries = [
+      "",
+      "quantum",
+      "proof of work",
+      "21 million inflation",
+      "  QUANTUM\u200b  sha-256 ",
+      "nonexistenttermxyz",
+    ];
+
+    const optHash = crypto.createHash("sha256");
+    const refHash = crypto.createHash("sha256");
+    let caseIdx = 0;
+    for (const sort of sorts) {
+      for (const topic of topics) {
+        const opts: AtlasFilterOptions = {
+          topic,
+          month: months[caseIdx % months.length],
+          platform: platforms[caseIdx % platforms.length],
+          query: queries[caseIdx % queries.length],
+          includeOutlier: caseIdx % 2 === 0,
+          sort,
+        };
+        const got = filterAtlasEntries(atlas.entries, opts);
+        const ref = referenceFilter(atlas.entries, opts);
+        expect(got.map((e) => e.id)).toEqual(ref.map((e) => e.id));
+        optHash.update(`${caseIdx}:${got.map((e) => e.id).join(",")}\n`);
+        refHash.update(`${caseIdx}:${ref.map((e) => e.id).join(",")}\n`);
+        caseIdx++;
+      }
+    }
+    expect(optHash.digest("hex")).toBe(refHash.digest("hex"));
+
+    // Returned containers must be isolated fresh copies (mutations cannot poison WeakMap cache)
+    const firstSlice = filterAtlasEntries(atlas.entries, {
+      topic: "all",
+      month: null,
+      platform: "all",
+      query: "",
+      includeOutlier: false,
+      sort: "oldest",
+    });
+    firstSlice.reverse();
+    firstSlice.pop();
+    const secondSlice = filterAtlasEntries(atlas.entries, {
+      topic: "all",
+      month: null,
+      platform: "all",
+      query: "",
+      includeOutlier: false,
+      sort: "oldest",
+    });
+    expect(secondSlice).toHaveLength(581);
+    expect(secondSlice[0]?.id).toBe(atlas.entries[0]?.id);
+
+    const bd = computeAtlasSourceBreakdown(atlas.entries, false);
+    bd.bitcointalk = -1;
+    expect(computeAtlasSourceBreakdown(atlas.entries, false).bitcointalk).toBe(539);
+
+    // Unsorted entries with equal timestamps must preserve deterministic id ASC tie-breaking
+    const base = atlas.entries[0]!;
+    const tieEntries: AtlasEntry[] = [
+      { ...base, id: "z-same-ts", timestampUtc: "2010-07-01T00:00:00Z", featured: false },
+      { ...base, id: "a-same-ts", timestampUtc: "2010-07-01T00:00:00Z", featured: false },
+      { ...base, id: "m-earlier", timestampUtc: "2009-01-03T18:15:05Z", featured: true },
+    ];
+    for (const sort of sorts) {
+      const opts: AtlasFilterOptions = {
+        topic: "all",
+        month: null,
+        platform: "all",
+        query: "",
+        includeOutlier: true,
+        sort,
+      };
+      expect(filterAtlasEntries(tieEntries, opts).map((e) => e.id)).toEqual(
+        referenceFilter(tieEntries, opts).map((e) => e.id)
+      );
+    }
   });
 
   it("exits non-zero on --check drift and rejects poisoned archive sourceUrl in isolated sandbox", () => {

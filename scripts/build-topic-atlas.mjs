@@ -11,9 +11,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const REPO_ROOT = path.resolve(__dirname, "..");
 const INPUT_PATH = path.join(
   REPO_ROOT,
@@ -151,25 +150,83 @@ const TOPIC_RULES = new Map([
 
 const SCORE_THRESHOLD = 2.0;
 
-function stripQuoteLines(text) {
-  const lines = String(text || "").split(/\r?\n/);
-  const own = [];
-  for (const line of lines) {
-    if (!line.trim().startsWith(">")) {
-      own.push(line);
-    }
-  }
-  const joined = own.join(" ").replace(/\s+/g, " ").trim();
-  return joined || String(text || "").replace(/\s+/g, " ").trim();
+// Collapsing /\s{2,}|[^\S ]/g is mathematically identical to /\s+/g -> " " while
+// skipping single ASCII spaces (which make up ~95% of prose whitespace).
+const WS_COLLAPSE_RE = /\s{2,}|[^\S ]/g;
+const NON_ASCII_RE = /[^\x00-\x7f]/;
+const ASCII_UPPER_RE = /[A-Z]+/g;
+
+// Exact ECMAScript non-Unicode /i equivalence for ASCII-only patterns:
+// non-ASCII code units never fold to ASCII under non-Unicode /i.
+function toAsciiLower(str) {
+  return NON_ASCII_RE.test(str)
+    ? str.replace(ASCII_UPPER_RE, (m) => m.toLowerCase())
+    : str.toLowerCase();
 }
 
-function makeVerbatimSnippet(text, maxChars = 200) {
-  const normalized = stripQuoteLines(text);
+function isJsWhitespaceCode(c) {
+  return (
+    c === 32 ||
+    c === 9 ||
+    c === 13 ||
+    c === 11 ||
+    c === 12 ||
+    c === 160 ||
+    c === 0xfeff ||
+    (c >= 0x2000 && c <= 0x200a) ||
+    c === 0x1680 ||
+    c === 0x2028 ||
+    c === 0x2029 ||
+    c === 0x202f ||
+    c === 0x205f ||
+    c === 0x3000
+  );
+}
+
+function stripQuoteLines(text) {
+  const raw = String(text || "");
+  if (raw.indexOf(">") === -1) {
+    return raw.replace(WS_COLLAPSE_RE, " ").trim();
+  }
+  const len = raw.length;
+  let pos = 0;
+  let out = "";
+  let hasQuote = false;
+  while (pos <= len) {
+    const nl = raw.indexOf("\n", pos);
+    const end = nl === -1 ? len : nl;
+    const lineEnd = end > pos && raw.charCodeAt(end - 1) === 13 ? end - 1 : end;
+    let first = pos;
+    while (first < lineEnd && isJsWhitespaceCode(raw.charCodeAt(first))) {
+      first++;
+    }
+    if (first < lineEnd && raw.charCodeAt(first) === 62) {
+      hasQuote = true;
+    } else if (first < lineEnd) {
+      if (out.length > 0) out += " ";
+      out += raw.slice(pos, lineEnd);
+    }
+    if (nl === -1) break;
+    pos = nl + 1;
+  }
+  if (!hasQuote) {
+    return raw.replace(WS_COLLAPSE_RE, " ").trim();
+  }
+  const joined = out.replace(WS_COLLAPSE_RE, " ").trim();
+  return joined || raw.replace(WS_COLLAPSE_RE, " ").trim();
+}
+
+function makeVerbatimSnippetFromNormalized(normalized, maxChars = 200) {
   if (normalized.length <= maxChars) return normalized;
   const sliced = normalized.slice(0, maxChars).replace(/\s+\S*$/, "").trim();
   return `${sliced || normalized.slice(0, maxChars).trim()}…`;
 }
 
+// Strict canonical HTTP(S) fast-path: ONLY matches already-canonical lowercase hostnames
+// with alpha TLD, no port, no userinfo, no percent-encoding, no dot-segments, no quotes/spaces/controls.
+// Every non-matching URL falls through to the full WHATWG URL + security validator below.
+const CANONICAL_SAFE_HTTP_URL_RE =
+  /^https?:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\/[a-zA-Z0-9._~:/?#=&+-]*$/;
 const DISALLOWED_URL_CHARS_RE =
   /[\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff\\]/;
 const DISALLOWED_CTRL_INVIS_RE =
@@ -188,6 +245,13 @@ function compareCodeUnits(a, b) {
 function assertSafeHttpUrl(url, id) {
   if (typeof url !== "string") {
     throw new Error(`Entry ${id} has non-string sourceUrl`);
+  }
+  if (
+    CANONICAL_SAFE_HTTP_URL_RE.test(url) &&
+    url.indexOf("/.") === -1 &&
+    url.indexOf("xn--") === -1
+  ) {
+    return url;
   }
   if (DISALLOWED_URL_CHARS_RE.test(url)) {
     throw new Error(`Entry ${id} has unsafe chars in sourceUrl: ${id}`);
@@ -243,65 +307,661 @@ function generateContinuousMonths(startMonth, endMonth) {
 }
 
 const ARCHIVE_TAG_TOPIC_MAP = new Map([
-  ["quantum", ["consensus-pow", "quantum"]],
-  ["scaling", ["scaling-spv", "scaling"]],
-  ["spv", ["scaling-spv", "spv"]],
-  ["lost-coins", ["monetary-policy", "lost coins"]],
-  ["banks", ["monetary-policy", "banks/trust"]],
+  ["quantum", [0, "quantum"]],
+  ["scaling", [1, "scaling"]],
+  ["spv", [1, "spv"]],
+  ["lost-coins", [3, "lost coins"]],
+  ["banks", [3, "banks/trust"]],
 ]);
 
-function classifyEntry(entry) {
-  const ownBody = stripQuoteLines(entry.text);
-  const haystack = `${entry.threadTitle || ""}\n${ownBody}`;
-  const entryTags = Array.isArray(entry.tags) ? entry.tags : [];
+// --- Precompiled Trie-Factored Prefilter + Exact Pure-JS Multi-Branch Matcher ---
+// Derived directly from TOPIC_RULES (single source of truth) so every mandatory
+// literal trigger is a provably necessary condition (zero false negatives) and
+// candidate rules are verified with exact ECMAScript leftmost-first match counts.
 
-  const matchedTopics = [];
-  const termScores = new Map();
+const IS_WORD_LUT = new Uint8Array(128);
+for (let c = 48; c <= 57; c++) IS_WORD_LUT[c] = 1;
+for (let c = 65; c <= 90; c++) IS_WORD_LUT[c] = 1;
+for (let c = 97; c <= 122; c++) IS_WORD_LUT[c] = 1;
+IS_WORD_LUT[95] = 1;
+
+function splitTopLevelAlt(pattern) {
+  const parts = [];
+  let depth = 0;
+  let inClass = false;
+  let start = 0;
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (inClass) {
+      if (ch === "]") inClass = false;
+      continue;
+    }
+    if (ch === "[") {
+      inClass = true;
+      continue;
+    }
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (ch === "|" && depth === 0) {
+      parts.push(pattern.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(pattern.slice(start));
+  return parts;
+}
+
+const GENERIC_LITERAL_PENALTY = new Set([
+  "block",
+  "time",
+  "hard",
+  "soft",
+  "client",
+  "new ",
+  "sha",
+  "signature",
+  "zero",
+  "value",
+]);
+
+function expandDisjointBranch(branch) {
+  const out = [branch];
+  const tryExpand = (needle, alts) => {
+    for (let k = out.length - 1; k >= 0; k--) {
+      if (out.length >= 6) return;
+      const idx = out[k].indexOf(needle);
+      if (idx !== -1 && out.length - 1 + alts.length <= 6) {
+        const pre = out[k].slice(0, idx);
+        const suf = out[k].slice(idx + needle.length);
+        out.splice(k, 1, ...alts.map((a) => pre + a + suf));
+        k += alts.length;
+      }
+    }
+  };
+  tryExpand("[- ]?", ["", "-", " "]);
+  tryExpand("[- ]", ["-", " "]);
+  tryExpand(" ?", ["", " "]);
+  tryExpand("-?", ["", "-"]);
+  tryExpand("'?", ["", "'"]);
+  tryExpand("(?:the )?", ["", "the "]);
+  tryExpand("(?:key|address)", ["key", "address"]);
+  tryExpand("(?:cpu|network)", ["cpu", "network"]);
+  tryExpand("(?:ing)? ", [" ", "ing "]);
+  tryExpand("(?:d)? ", [" ", "d "]);
+  return out;
+}
+
+function extractMandatoryLiteral(b) {
+  const runs = [];
+  let cur = "";
+  let i = 0;
+  const n = b.length;
+  const flush = () => {
+    if (cur.length > 0) {
+      runs.push(cur.toLowerCase());
+      cur = "";
+    }
+  };
+  while (i < n) {
+    const ch = b[i];
+    if (ch === "\\") {
+      const next = b[i + 1];
+      if (next === "b" || next === "B") {
+        i += 2;
+        continue;
+      }
+      if (
+        next === "w" ||
+        next === "W" ||
+        next === "d" ||
+        next === "D" ||
+        next === "s" ||
+        next === "S"
+      ) {
+        flush();
+        i += 2;
+        while (i < n && (b[i] === "*" || b[i] === "+" || b[i] === "?")) i++;
+        continue;
+      }
+      i += 2;
+      if (i < n && (b[i] === "?" || b[i] === "*")) {
+        flush();
+        i++;
+      } else {
+        cur += next;
+        if (i < n && b[i] === "+") {
+          flush();
+          i++;
+        }
+      }
+      continue;
+    }
+    if (ch === "[") {
+      flush();
+      i++;
+      while (i < n && b[i] !== "]") {
+        if (b[i] === "\\") i++;
+        i++;
+      }
+      i++;
+      while (i < n && (b[i] === "*" || b[i] === "+" || b[i] === "?")) i++;
+      continue;
+    }
+    if (ch === "(") {
+      flush();
+      let depth = 1;
+      i++;
+      while (i < n && depth > 0) {
+        if (b[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (b[i] === "(") depth++;
+        else if (b[i] === ")") depth--;
+        i++;
+      }
+      while (i < n && (b[i] === "*" || b[i] === "+" || b[i] === "?")) i++;
+      continue;
+    }
+    if (ch === "^" || ch === "$" || ch === ".") {
+      flush();
+      i++;
+      while (i < n && (b[i] === "*" || b[i] === "+" || b[i] === "?")) i++;
+      continue;
+    }
+    const next = b[i + 1];
+    if (next === "?" || next === "*") {
+      flush();
+      i += 2;
+    } else if (next === "+") {
+      cur += ch;
+      flush();
+      i += 2;
+    } else {
+      cur += ch;
+      i++;
+    }
+  }
+  flush();
+  let best = runs[0] || "";
+  let bestScore = -1e9;
+  for (let r = 0; r < runs.length; r++) {
+    const cand = runs[r];
+    const sc = cand.length * 10 - (GENERIC_LITERAL_PENALTY.has(cand) ? 35 : 0) + r;
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = cand;
+    }
+  }
+  return best;
+}
+
+function parseSimpleBranch(b) {
+  let start = 0;
+  let end = b.length;
+  let leadWb = false;
+  let trailWb = false;
+  let trailW = false;
+  if (b.startsWith("\\b")) {
+    leadWb = true;
+    start += 2;
+  }
+  if (end - start >= 2 && b.endsWith("\\b")) {
+    trailWb = true;
+    end -= 2;
+  }
+  if (end - start >= 3 && b.slice(end - 3, end) === "\\w*") {
+    trailW = true;
+    end -= 3;
+  }
+  let lit = "";
+  for (let i = start; i < end; i++) {
+    const ch = b[i];
+    if (ch === "\\") {
+      if (i + 1 < end && b[i + 1] === ".") {
+        lit += ".";
+        i++;
+        continue;
+      }
+      return null;
+    }
+    if (
+      ch === "[" ||
+      ch === "(" ||
+      ch === ")" ||
+      ch === "?" ||
+      ch === "*" ||
+      ch === "+" ||
+      ch === "^" ||
+      ch === "$" ||
+      ch === "."
+    ) {
+      return null;
+    }
+    lit += ch;
+  }
+  if (!lit) return null;
+  lit = lit.toLowerCase();
+  const c0 = lit.charCodeAt(0);
+  const cLast = lit.charCodeAt(lit.length - 1);
+  if (leadWb && !(c0 < 128 && IS_WORD_LUT[c0] === 1)) return null;
+  if (trailWb && !(cLast < 128 && IS_WORD_LUT[cLast] === 1)) return null;
+  return { leadWb, lit, len: lit.length, trailW, trailWb };
+}
+
+function findNextSimpleMatch(br, lower, fromPos) {
+  const { leadWb, lit, len, trailW, trailWb } = br;
+  const n = lower.length;
+  let pos = fromPos;
+  while (pos <= n - len) {
+    const idx = lower.indexOf(lit, pos);
+    if (idx === -1) return -1;
+    if (leadWb && idx > 0) {
+      const pc = lower.charCodeAt(idx - 1);
+      if (pc < 128 && IS_WORD_LUT[pc] === 1) {
+        pos = idx + 1;
+        continue;
+      }
+    }
+    let end = idx + len;
+    if (trailW) {
+      while (end < n) {
+        const ec = lower.charCodeAt(end);
+        if (ec >= 128 || IS_WORD_LUT[ec] === 0) break;
+        end++;
+      }
+    } else if (trailWb && end < n) {
+      const ec = lower.charCodeAt(end);
+      if (ec < 128 && IS_WORD_LUT[ec] === 1) {
+        pos = idx + 1;
+        continue;
+      }
+    }
+    return idx;
+  }
+  return -1;
+}
+
+function matchEndAt(br, lower, idx) {
+  let end = idx + br.len;
+  if (br.trailW) {
+    const n = lower.length;
+    while (end < n) {
+      const ec = lower.charCodeAt(end);
+      if (ec >= 128 || IS_WORD_LUT[ec] === 0) break;
+      end++;
+    }
+  }
+  return end;
+}
+
+function countSimpleBranchUpTo3(br, lower) {
+  let count = 0;
+  let pos = 0;
+  while (true) {
+    const idx = findNextSimpleMatch(br, lower, pos);
+    if (idx === -1) return count;
+    count++;
+    if (count === 3) return 3;
+    pos = matchEndAt(br, lower, idx);
+  }
+}
+
+const activeBranchesBuf = new Array(16);
+const activePosBuf = new Int32Array(16);
+
+function countMultiSimpleBranchesUpTo3(branches, lower) {
+  let activeLen = 0;
+  for (let i = 0; i < branches.length; i++) {
+    const br = branches[i];
+    const idx = findNextSimpleMatch(br, lower, 0);
+    if (idx !== -1) {
+      activeBranchesBuf[activeLen] = br;
+      activePosBuf[activeLen] = idx;
+      activeLen++;
+    }
+  }
+  if (activeLen === 0) return 0;
+  if (activeLen === 1) {
+    const br = activeBranchesBuf[0];
+    let count = 1;
+    let pos = matchEndAt(br, lower, activePosBuf[0]);
+    while (count < 3) {
+      const idx = findNextSimpleMatch(br, lower, pos);
+      if (idx === -1) break;
+      count++;
+      pos = matchEndAt(br, lower, idx);
+    }
+    return count;
+  }
+  let count = 0;
+  while (count < 3) {
+    let bestSlot = -1;
+    let bestIdx = 0x7fffffff;
+    for (let i = 0; i < activeLen; i++) {
+      const p = activePosBuf[i];
+      if (p !== -1 && p < bestIdx) {
+        bestIdx = p;
+        bestSlot = i;
+      }
+    }
+    if (bestSlot === -1) break;
+    count++;
+    if (count === 3) return 3;
+    const nextPos = matchEndAt(activeBranchesBuf[bestSlot], lower, bestIdx);
+    for (let i = 0; i < activeLen; i++) {
+      const p = activePosBuf[i];
+      if (p !== -1 && p < nextPos) {
+        activePosBuf[i] = findNextSimpleMatch(activeBranchesBuf[i], lower, nextPos);
+      }
+    }
+  }
+  return count;
+}
+
+function escapeRegexChar(ch) {
+  return ch === "." ||
+    ch === "*" ||
+    ch === "+" ||
+    ch === "?" ||
+    ch === "^" ||
+    ch === "$" ||
+    ch === "{" ||
+    ch === "}" ||
+    ch === "(" ||
+    ch === ")" ||
+    ch === "|" ||
+    ch === "[" ||
+    ch === "]" ||
+    ch === "\\"
+    ? "\\" + ch
+    : ch;
+}
+
+function buildTrieRegexSource(lits) {
+  const sorted = lits.slice().sort();
+  function emitRange(lo, hi, depth) {
+    const first = sorted[lo];
+    const last = sorted[hi - 1];
+    let commonEnd = depth;
+    const minLen = first.length < last.length ? first.length : last.length;
+    while (
+      commonEnd < minLen &&
+      first.charCodeAt(commonEnd) === last.charCodeAt(commonEnd)
+    ) {
+      commonEnd++;
+    }
+    let prefix = "";
+    for (let i = depth; i < commonEnd; i++) prefix += escapeRegexChar(first[i]);
+    if (hi - lo === 1) return prefix;
+
+    let hasEmpty = false;
+    let cur = lo;
+    if (first.length === commonEnd) {
+      hasEmpty = true;
+      cur++;
+    }
+
+    const parts = [];
+    while (cur < hi) {
+      const ch = sorted[cur].charCodeAt(commonEnd);
+      let next = cur + 1;
+      while (next < hi && sorted[next].charCodeAt(commonEnd) === ch) next++;
+      parts.push(emitRange(cur, next, commonEnd));
+      cur = next;
+    }
+
+    // Emit longer branches before empty termination so longest prefix at m.index wins.
+    if (hasEmpty) {
+      if (parts.length === 1) return prefix + "(?:" + parts[0] + ")?";
+      parts.push("");
+    }
+    return prefix + (parts.length === 1 ? parts[0] : "(?:" + parts.join("|") + ")");
+  }
+  return emitRange(0, sorted.length, 0);
+}
+
+function buildClassifier() {
+  const rules = [];
+  const litMaskMap = new Map();
+  let extraPattern = "";
+  let extraM0 = 0;
+  let extraM1 = 0;
+  let extraM2 = 0;
+
+  for (let ti = 0; ti < CORE_TOPICS.length; ti++) {
+    const topic = CORE_TOPICS[ti];
+    for (const [label, regex, weight] of TOPIC_RULES.get(topic)) {
+      const rawBranches = splitTopLevelAlt(regex.source);
+      const expandedBranches = [];
+      for (let bi = 0; bi < rawBranches.length; bi++) {
+        const ex = expandDisjointBranch(rawBranches[bi]);
+        for (let k = 0; k < ex.length; k++) expandedBranches.push(ex[k]);
+      }
+      const rid = rules.length;
+      const word = rid >>> 5;
+      const bit = 1 << (rid & 31);
+      const parsedSimple = [];
+      let allSimple = expandedBranches.length <= activeBranchesBuf.length;
+      for (let bi = 0; bi < expandedBranches.length; bi++) {
+        const eb = expandedBranches[bi];
+        if (eb === "1\\s*mb\\b") {
+          extraPattern = "1\\s*mb";
+          if (word === 0) extraM0 |= bit;
+          else if (word === 1) extraM1 |= bit;
+          else extraM2 |= bit;
+          allSimple = false;
+          continue;
+        }
+        const lit = extractMandatoryLiteral(eb);
+        if (lit) {
+          let entry = litMaskMap.get(lit);
+          if (entry === undefined) {
+            entry = { m0: 0, m1: 0, m2: 0 };
+            litMaskMap.set(lit, entry);
+          }
+          if (word === 0) entry.m0 |= bit;
+          else if (word === 1) entry.m1 |= bit;
+          else entry.m2 |= bit;
+        }
+        if (allSimple) {
+          const p = parseSimpleBranch(eb);
+          if (p === null) allSimple = false;
+          else parsedSimple.push(p);
+        }
+      }
+      rules.push({
+        id: rid,
+        topicIdx: ti,
+        label,
+        source: regex.source,
+        weight,
+        simpleBranches: allSimple ? parsedSimple : null,
+        csRegex: null,
+      });
+    }
+  }
+
+  // Propagate prefix rule masks into longer literals starting with them so
+  // longest-prefix matching at m.index never misses a shorter prefix rule.
+  const allLits = Array.from(litMaskMap.keys());
+  for (let i = 0; i < allLits.length; i++) {
+    const lit = allLits[i];
+    const mask = litMaskMap.get(lit);
+    for (let k = 2; k < lit.length; k++) {
+      const pre = litMaskMap.get(lit.slice(0, k));
+      if (pre !== undefined) {
+        mask.m0 |= pre.m0;
+        mask.m1 |= pre.m1;
+        mask.m2 |= pre.m2;
+      }
+    }
+  }
+
+  const trieSrc = buildTrieRegexSource(allLits);
+  const prefilterRe = new RegExp(
+    extraPattern ? trieSrc + "|" + extraPattern : trieSrc,
+    "g"
+  );
+  return { rules, litMaskMap, prefilterRe, extraM0, extraM1, extraM2 };
+}
+
+const CLASSIFIER = buildClassifier();
+
+const scanMasksOut = new Int32Array(3);
+function scanPrefilter(lower) {
+  const { prefilterRe, litMaskMap, extraM0, extraM1, extraM2 } = CLASSIFIER;
+  prefilterRe.lastIndex = 0;
+  let m0 = 0;
+  let m1 = 0;
+  let m2 = 0;
+  let m;
+  while ((m = prefilterRe.exec(lower)) !== null) {
+    const hit = litMaskMap.get(m[0]);
+    if (hit !== undefined) {
+      m0 |= hit.m0;
+      m1 |= hit.m1;
+      m2 |= hit.m2;
+    } else {
+      m0 |= extraM0;
+      m1 |= extraM1;
+      m2 |= extraM2;
+    }
+    // Rewind to m.index + 1 so overlapping triggers at any later start index are never skipped.
+    prefilterRe.lastIndex = m.index + 1;
+  }
+  scanMasksOut[0] = m0;
+  scanMasksOut[1] = m1;
+  scanMasksOut[2] = m2;
+}
+
+function countRuleMatchesUpTo3(rule, lower) {
+  const sbs = rule.simpleBranches;
+  if (sbs !== null) {
+    return sbs.length === 1
+      ? countSimpleBranchUpTo3(sbs[0], lower)
+      : countMultiSimpleBranchesUpTo3(sbs, lower);
+  }
+  let re = rule.csRegex;
+  if (re === null) {
+    re = new RegExp(rule.source, "g");
+    rule.csRegex = re;
+  }
+  re.lastIndex = 0;
+  let count = 0;
+  while (re.exec(lower) !== null) {
+    if (++count === 3) break;
+  }
+  return count;
+}
+
+const topicScoresBuf = new Float64Array(CORE_TOPICS.length);
+const termNamesBuf = new Array(80);
+const termWeightsBuf = new Float64Array(80);
+let termCount = 0;
+
+function recordTermScore(label, weight) {
+  for (let i = 0; i < termCount; i++) {
+    if (termNamesBuf[i] === label) {
+      if (weight > termWeightsBuf[i]) termWeightsBuf[i] = weight;
+      return;
+    }
+  }
+  termNamesBuf[termCount] = label;
+  termWeightsBuf[termCount] = weight;
+  termCount++;
+}
+
+function evalRuleMask(mask, baseId, lower) {
+  const rules = CLASSIFIER.rules;
+  while (mask !== 0) {
+    const lsb = mask & -mask;
+    const rule = rules[baseId + (31 - Math.clz32(lsb))];
+    const hits = countRuleMatchesUpTo3(rule, lower);
+    if (hits > 0) {
+      topicScoresBuf[rule.topicIdx] += hits * rule.weight;
+      recordTermScore(rule.label, rule.weight);
+    }
+    mask ^= lsb;
+  }
+}
+
+function classifyEntry(entry, ownBody) {
+  const lower = toAsciiLower(`${entry.threadTitle || ""}\n${ownBody}`);
+  scanPrefilter(lower);
+  const m0 = scanMasksOut[0];
+  const m1 = scanMasksOut[1];
+  const m2 = scanMasksOut[2];
+
+  topicScoresBuf.fill(0);
+  termCount = 0;
+  if (m0 !== 0) evalRuleMask(m0, 0, lower);
+  if (m1 !== 0) evalRuleMask(m1, 32, lower);
+  if (m2 !== 0) evalRuleMask(m2, 64, lower);
+
+  const entryTags = entry.tags;
+  if (Array.isArray(entryTags) && entryTags.length > 0) {
+    for (let t = 0; t < entryTags.length; t++) {
+      const mapped = ARCHIVE_TAG_TOPIC_MAP.get(entryTags[t]);
+      if (mapped !== undefined) {
+        topicScoresBuf[mapped[0]] += 3.5;
+        recordTermScore(mapped[1], 3.5);
+      }
+    }
+  }
+
+  const topics = [];
   let primaryTopic = "general";
   let primaryScore = 0;
-
-  for (const topic of CORE_TOPICS) {
-    const rules = TOPIC_RULES.get(topic) || [];
-    let score = 0;
-    for (const [label, regex, weight] of rules) {
-      regex.lastIndex = 0;
-      const matches = haystack.match(regex);
-      if (matches && matches.length > 0) {
-        score += Math.min(matches.length, 3) * weight;
-        const prev = termScores.get(label) || 0;
-        if (weight > prev) {
-          termScores.set(label, weight);
-        }
-      }
-    }
-    for (const tag of entryTags) {
-      const mapped = ARCHIVE_TAG_TOPIC_MAP.get(tag);
-      if (mapped && mapped[0] === topic) {
-        score += 3.5;
-        const prev = termScores.get(mapped[1]) || 0;
-        if (3.5 > prev) {
-          termScores.set(mapped[1], 3.5);
-        }
-      }
-    }
+  for (let ti = 0; ti < CORE_TOPICS.length; ti++) {
+    const score = topicScoresBuf[ti];
     if (score >= SCORE_THRESHOLD) {
-      matchedTopics.push({ topic, score });
+      const topic = CORE_TOPICS[ti];
+      topics.push(topic);
       if (score > primaryScore) {
         primaryScore = score;
         primaryTopic = topic;
       }
     }
   }
+  if (topics.length === 0) {
+    topics.push("general");
+  }
 
-  const topics =
-    matchedTopics.length > 0
-      ? matchedTopics.map((m) => m.topic)
-      : ["general"];
-
-  const matchedTerms = Array.from(termScores.entries())
-    .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : compareCodeUnits(a[0], b[0])))
-    .slice(0, 4)
-    .map(([term]) => term);
+  let matchedTerms;
+  if (termCount === 0) {
+    matchedTerms = [];
+  } else if (termCount === 1) {
+    matchedTerms = [termNamesBuf[0]];
+  } else {
+    const take = termCount < 4 ? termCount : 4;
+    matchedTerms = new Array(take);
+    for (let k = 0; k < take; k++) {
+      let best = k;
+      let bestW = termWeightsBuf[k];
+      let bestN = termNamesBuf[k];
+      for (let j = k + 1; j < termCount; j++) {
+        const w = termWeightsBuf[j];
+        const nm = termNamesBuf[j];
+        if (w > bestW || (w === bestW && nm < bestN)) {
+          best = j;
+          bestW = w;
+          bestN = nm;
+        }
+      }
+      if (best !== k) {
+        termWeightsBuf[best] = termWeightsBuf[k];
+        termNamesBuf[best] = termNamesBuf[k];
+        termWeightsBuf[k] = bestW;
+        termNamesBuf[k] = bestN;
+      }
+      matchedTerms[k] = bestN;
+    }
+  }
 
   return { topics, primaryTopic, matchedTerms };
 }
@@ -343,30 +1003,57 @@ function validateSatoshiItem(item, seenIds) {
   }
 }
 
+function makeEmptyTopicCounts() {
+  return {
+    "consensus-pow": 0,
+    "scaling-spv": 0,
+    privacy: 0,
+    "monetary-policy": 0,
+    scripting: 0,
+    governance: 0,
+    general: 0,
+  };
+}
+
 function buildAtlas(dataset) {
   if (!dataset || !Array.isArray(dataset.items)) {
     throw new Error("Invalid satoshi-archive.json schema");
   }
 
   const seenIds = new Set();
-  const rawSatoshiItems = dataset.items.filter((item) => item && item.isSatoshi === true);
-  for (const item of rawSatoshiItems) {
-    validateSatoshiItem(item, seenIds);
+  const satoshiItems = [];
+  let alreadySorted = true;
+  let prevItem = null;
+  for (let i = 0; i < dataset.items.length; i++) {
+    const item = dataset.items[i];
+    if (item && item.isSatoshi === true) {
+      validateSatoshiItem(item, seenIds);
+      if (
+        alreadySorted &&
+        prevItem !== null &&
+        (prevItem.timestampUtc > item.timestampUtc ||
+          (prevItem.timestampUtc === item.timestampUtc && prevItem.id > item.id))
+      ) {
+        alreadySorted = false;
+      }
+      prevItem = item;
+      satoshiItems.push(item);
+    }
   }
 
-  const satoshiItems = rawSatoshiItems
-    .slice()
-    .sort((a, b) =>
+  if (!alreadySorted) {
+    satoshiItems.sort((a, b) =>
       a.timestampUtc < b.timestampUtc
         ? -1
         : a.timestampUtc > b.timestampUtc
           ? 1
           : compareCodeUnits(a.id, b.id)
     );
+  }
 
-  const primaryCounts = Object.fromEntries(ALL_TOPICS.map((t) => [t, 0]));
-  const topicCounts = Object.fromEntries(ALL_TOPICS.map((t) => [t, 0]));
-  const verifiedTopicCounts = Object.fromEntries(ALL_TOPICS.map((t) => [t, 0]));
+  const primaryCounts = makeEmptyTopicCounts();
+  const topicCounts = makeEmptyTopicCounts();
+  const verifiedTopicCounts = makeEmptyTopicCounts();
   const sourceBreakdown = { bitcointalk: 0, p2pfoundation: 0, email: 0 };
 
   const monthBuckets = new Map();
@@ -378,7 +1065,7 @@ function buildAtlas(dataset) {
         month,
         disputed,
         total: 0,
-        counts: Object.fromEntries(ALL_TOPICS.map((t) => [t, 0])),
+        counts: makeEmptyTopicCounts(),
       };
       monthBuckets.set(key, bucket);
     }
@@ -389,18 +1076,32 @@ function buildAtlas(dataset) {
     ensureMonth(m, false);
   }
 
-  const entries = satoshiItems.map((item) => {
+  const entries = new Array(satoshiItems.length);
+  let verifiedCount = 0;
+  let firstVerifiedTs = "";
+  let lastVerifiedTs = "";
+
+  for (let i = 0; i < satoshiItems.length; i++) {
+    const item = satoshiItems[i];
     const sourceUrl = assertSafeHttpUrl(item.sourceUrl, item.id);
-    const { topics, primaryTopic, matchedTerms } = classifyEntry(item);
+    const ownBody = stripQuoteLines(item.text);
+    const { topics, primaryTopic, matchedTerms } = classifyEntry(item, ownBody);
     const month = item.timestampUtc.slice(0, 7);
     const disputedOutlier = item.disputedOutlier;
 
     primaryCounts[primaryTopic] += 1;
-    for (const topic of topics) {
+    for (let j = 0; j < topics.length; j++) {
+      const topic = topics[j];
       topicCounts[topic] += 1;
       if (!disputedOutlier) {
         verifiedTopicCounts[topic] += 1;
       }
+    }
+
+    if (!disputedOutlier) {
+      if (verifiedCount === 0) firstVerifiedTs = item.timestampUtc;
+      lastVerifiedTs = item.timestampUtc;
+      verifiedCount += 1;
     }
 
     if (
@@ -413,11 +1114,11 @@ function buildAtlas(dataset) {
 
     const bucket = ensureMonth(month, disputedOutlier);
     bucket.total += 1;
-    for (const topic of topics) {
-      bucket.counts[topic] += 1;
+    for (let j = 0; j < topics.length; j++) {
+      bucket.counts[topics[j]] += 1;
     }
 
-    return {
+    entries[i] = {
       id: item.id,
       timestampUtc: item.timestampUtc,
       timestampBeijing: item.timestampBeijing,
@@ -425,7 +1126,7 @@ function buildAtlas(dataset) {
       bitcoinDay: item.bitcoinDay,
       sourcePlatform: item.sourcePlatform,
       threadTitle: item.threadTitle,
-      snippet: makeVerbatimSnippet(item.text, 200),
+      snippet: makeVerbatimSnippetFromNormalized(ownBody, 200),
       topics,
       primaryTopic,
       matchedTerms,
@@ -434,7 +1135,7 @@ function buildAtlas(dataset) {
       hasStaticOg: Boolean(item.hasStaticOg),
       sourceUrl,
     };
-  });
+  }
 
   const timeline = Array.from(monthBuckets.values()).sort((a, b) =>
     a.month < b.month
@@ -444,8 +1145,7 @@ function buildAtlas(dataset) {
         : Number(a.disputed) - Number(b.disputed)
   );
 
-  const verifiedEntries = entries.filter((e) => !e.disputedOutlier);
-  const disputedCount = entries.length - verifiedEntries.length;
+  const disputedCount = entries.length - verifiedCount;
 
   return {
     version: 1,
@@ -454,14 +1154,13 @@ function buildAtlas(dataset) {
     allTopics: ALL_TOPICS,
     stats: {
       totalSatoshi: entries.length,
-      verifiedSatoshi2008To2010: verifiedEntries.length,
+      verifiedSatoshi2008To2010: verifiedCount,
       disputedOutlierCount: disputedCount,
-      coreClassifiedCount: entries.filter((e) => e.primaryTopic !== "general")
-        .length,
+      coreClassifiedCount: entries.length - primaryCounts.general,
       generalCount: primaryCounts.general,
       dateRangeVerified: {
-        start: verifiedEntries[0]?.timestampUtc ?? "",
-        end: verifiedEntries[verifiedEntries.length - 1]?.timestampUtc ?? "",
+        start: firstVerifiedTs,
+        end: lastVerifiedTs,
       },
       sourceBreakdown,
       primaryCounts,
@@ -479,11 +1178,16 @@ function main() {
   const json = `${JSON.stringify(atlas, null, 2)}\n`;
 
   if (CHECK_MODE) {
-    if (!fs.existsSync(OUTPUT_PATH)) {
-      console.error(`[build-topic-atlas] Missing ${OUTPUT_PATH}`);
-      process.exit(1);
+    let existing;
+    try {
+      existing = fs.readFileSync(OUTPUT_PATH, "utf8");
+    } catch (err) {
+      if (err && err.code === "ENOENT") {
+        console.error(`[build-topic-atlas] Missing ${OUTPUT_PATH}`);
+        process.exit(1);
+      }
+      throw err;
     }
-    const existing = fs.readFileSync(OUTPUT_PATH, "utf8");
     if (existing !== json) {
       console.error(
         `[build-topic-atlas] Output drift detected in ${OUTPUT_PATH}. Re-run node scripts/build-topic-atlas.mjs`
