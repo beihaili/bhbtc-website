@@ -22,6 +22,7 @@ import {
   ATLAS_TOPIC_META,
   type AtlasCoreTopicId,
   type AtlasEntry,
+  isSafeAtlasId,
   loadTopicAtlas,
   sanitizeExternalHttpUrl,
 } from "@/data/topicAtlas";
@@ -57,6 +58,9 @@ const COPY = {
     quizCorrect: "判断准确",
     quizWrong: "与原档不符",
     quizYourAnswer: "你的判断",
+    quizUnanswered: "待作答",
+    progressLabel: "核验或自测完成进度",
+    authorLabel: "中本聪",
     openArchive: "原档定位",
     ogCard: "分享卡",
     sourceLink: "原文链接",
@@ -88,6 +92,9 @@ const COPY = {
     quizCorrect: "Spot on",
     quizWrong: "Archive disagrees",
     quizYourAnswer: "Your call",
+    quizUnanswered: "Unanswered",
+    progressLabel: "Review or quiz completion progress",
+    authorLabel: "Satoshi",
     openArchive: "Open in Archive",
     ogCard: "OG Card",
     sourceLink: "Source",
@@ -300,7 +307,14 @@ export function MythBusterScorecard({ lang }: MythBusterScorecardProps) {
             </div>
           </div>
 
-          <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-[#0F141C]">
+          <div
+            role="progressbar"
+            aria-label={t.progressLabel}
+            aria-valuenow={progressPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-[#0F141C]"
+          >
             <div
               className="h-full rounded-full bg-[#F7931A] transition-all duration-300"
               style={{ width: `${progressPct}%` }}
@@ -313,6 +327,7 @@ export function MythBusterScorecard({ lang }: MythBusterScorecardProps) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              aria-pressed={topicFilter === "all"}
               onClick={() => setTopicFilter("all")}
               className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                 topicFilter === "all"
@@ -332,6 +347,7 @@ export function MythBusterScorecard({ lang }: MythBusterScorecardProps) {
                 <button
                   key={topicId}
                   type="button"
+                  aria-pressed={active}
                   onClick={() =>
                     setTopicFilter((prev) =>
                       prev === topicId ? "all" : topicId
@@ -417,7 +433,10 @@ export function MythBusterScorecard({ lang }: MythBusterScorecardProps) {
                       {verdictMeta.label[lang]}
                     </span>
                   ) : (
-                    <span className="rounded border border-[#2B374A] bg-[#0F141C] px-2 py-0.5 text-[11px] font-medium text-[#94A3B8]">
+                    <span
+                      aria-label={t.quizUnanswered}
+                      className="rounded border border-[#2B374A] bg-[#0F141C] px-2 py-0.5 text-[11px] font-medium text-[#94A3B8]"
+                    >
                       ?
                     </span>
                   )}
@@ -493,7 +512,7 @@ export function MythBusterScorecard({ lang }: MythBusterScorecardProps) {
                       </p>
                       <footer className="mt-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[#94A3B8]">
                         <span>
-                          Satoshi · {firstCitation.timestampUtc.slice(0, 10)} ·{" "}
+                          {t.authorLabel} · {firstCitation.timestampUtc.slice(0, 10)} ·{" "}
                           {firstCitation.archiveId}
                         </span>
                         <button
@@ -558,7 +577,7 @@ export function MythBusterScorecard({ lang }: MythBusterScorecardProps) {
                                         {t.openArchive}
                                         <ArrowUpRight className="h-3 w-3" />
                                       </button>
-                                      {entry?.hasStaticOg && (
+                                      {entry?.hasStaticOg && isSafeAtlasId(cite.archiveId) && (
                                         <a
                                           href={`/q/${encodeURIComponent(cite.archiveId)}`}
                                           target="_blank"
@@ -593,6 +612,7 @@ export function MythBusterScorecard({ lang }: MythBusterScorecardProps) {
                     <div className="mt-auto flex items-center justify-between gap-2 pt-4">
                       <button
                         type="button"
+                        aria-expanded={isExpanded}
                         onClick={() => toggleExpand(item.id)}
                         className="inline-flex items-center gap-1 text-xs font-medium text-[#CBD5E1] hover:text-[#F9BA56]"
                       >

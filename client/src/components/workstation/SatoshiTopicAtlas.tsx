@@ -21,10 +21,13 @@ import {
   type AtlasDataset,
   type AtlasSortMode,
   type AtlasTopicId,
+  computeAtlasSourceBreakdown,
   filterAtlasEntries,
   formatAtlasDayStamp,
   formatAtlasPlatform,
+  isSafeAtlasId,
   loadTopicAtlas,
+  resolveMonthFilterForOutlierToggle,
   sanitizeExternalHttpUrl,
 } from "@/data/topicAtlas";
 import type { ArchiveSourcePlatform } from "@/data/satoshiArchive";
@@ -64,6 +67,7 @@ const COPY = {
     sortFeatured: "经典优先",
     sortOldest: "时间正序",
     sortNewest: "时间倒序",
+    sortLabel: "排序方式",
     activeFilters: "当前筛选",
     resetFilters: "重置筛选",
     resultCount: (shown: number, total: number) => `显示 ${shown} / ${total} 条`,
@@ -105,6 +109,7 @@ const COPY = {
     sortFeatured: "Featured First",
     sortOldest: "Oldest First",
     sortNewest: "Newest First",
+    sortLabel: "Sort order",
     activeFilters: "Active Filters",
     resetFilters: "Reset",
     resultCount: (shown: number, total: number) =>
@@ -200,6 +205,22 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
 
   const shownEntries = filteredEntries.slice(0, visibleCount);
   const remaining = Math.max(0, filteredEntries.length - shownEntries.length);
+  const activeSourceBreakdown = useMemo(() => {
+    if (!atlas) {
+      return { bitcointalk: 0, p2pfoundation: 0, email: 0 };
+    }
+    return computeAtlasSourceBreakdown(atlas.entries, includeOutlier);
+  }, [atlas, includeOutlier]);
+
+  const toggleOutlier = () => {
+    const next = !includeOutlier;
+    setIncludeOutlier(next);
+    if (atlas) {
+      setSelectedMonth((cur) =>
+        resolveMonthFilterForOutlierToggle(atlas.timeline, cur, next)
+      );
+    }
+  };
 
   const hasActiveFilter =
     selectedTopic !== "all" ||
@@ -261,7 +282,7 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
 
           <button
             type="button"
-            onClick={() => setIncludeOutlier((v) => !v)}
+            onClick={toggleOutlier}
             aria-pressed={includeOutlier}
             className={`inline-flex shrink-0 items-center gap-2 self-start rounded-md border px-3 py-2 text-xs font-medium transition-colors duration-150 lg:self-auto ${
               includeOutlier
@@ -325,6 +346,7 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <button
                 type="button"
+                aria-pressed={selectedTopic === "all"}
                 onClick={() => setSelectedTopic("all")}
                 className={`rounded-lg border p-4 text-left transition-colors duration-150 ${
                   selectedTopic === "all"
@@ -342,8 +364,8 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
                 </div>
                 <p className="mt-1.5 text-xs text-[#94A3B8]">
                   {lang === "zh"
-                    ? `Bitcointalk ${atlas.stats.sourceBreakdown.bitcointalk} · P2P ${atlas.stats.sourceBreakdown.p2pfoundation} · 邮件 ${atlas.stats.sourceBreakdown.email}`
-                    : `Bitcointalk ${atlas.stats.sourceBreakdown.bitcointalk} · P2P ${atlas.stats.sourceBreakdown.p2pfoundation} · Email ${atlas.stats.sourceBreakdown.email}`}
+                    ? `Bitcointalk ${activeSourceBreakdown.bitcointalk} · P2P ${activeSourceBreakdown.p2pfoundation} · 邮件 ${activeSourceBreakdown.email}`
+                    : `Bitcointalk ${activeSourceBreakdown.bitcointalk} · P2P ${activeSourceBreakdown.p2pfoundation} · Email ${activeSourceBreakdown.email}`}
                 </p>
               </button>
 
@@ -356,6 +378,7 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
                   <button
                     key={topicId}
                     type="button"
+                    aria-pressed={active}
                     onClick={() =>
                       setSelectedTopic((prev) =>
                         prev === topicId ? "all" : topicId
@@ -391,6 +414,7 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
 
               <button
                 type="button"
+                aria-pressed={selectedTopic === "general"}
                 onClick={() =>
                   setSelectedTopic((prev) =>
                     prev === "general" ? "all" : "general"
@@ -487,6 +511,7 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
                         return (
                           <div
                             key={`${col.month}-${col.disputed ? "d" : "v"}`}
+                            title={col.disputed ? t.heatmapDisputedCol : col.month}
                             className={`text-center font-mono text-[9px] tabular-nums ${
                               col.disputed
                                 ? "text-[#FCA5A5]"
@@ -517,6 +542,7 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
                         >
                           <button
                             type="button"
+                            aria-pressed={selectedTopic === topicId}
                             onClick={() =>
                               setSelectedTopic((prev) =>
                                 prev === topicId ? "all" : topicId
@@ -546,7 +572,8 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
                                   key={`${topicId}-${col.month}-${col.disputed ? "d" : "v"}`}
                                   type="button"
                                   disabled={count === 0}
-                                  aria-label={`${col.month} ${meta.label[lang]}: ${count}`}
+                                  aria-pressed={isSelected}
+                                  aria-label={`${col.disputed ? t.heatmapDisputedCol : col.month} · ${meta.label[lang]}: ${count}`}
                                   onClick={() =>
                                     toggleCell(col.month, topicId, count)
                                   }
@@ -566,6 +593,7 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
                                       disputed: col.disputed,
                                     })
                                   }
+                                  onBlur={() => setHoveredCell(null)}
                                   onMouseLeave={() => setHoveredCell(null)}
                                   className={`h-6 rounded-[3px] border transition-transform duration-100 ${
                                     col.disputed ? "ml-1.5 " : ""
@@ -632,6 +660,7 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
                     <button
                       key={val}
                       type="button"
+                      aria-pressed={platform === val}
                       onClick={() => setPlatform(val)}
                       className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                         platform === val
@@ -647,7 +676,7 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
                 <select
                   value={sort}
                   onChange={(e) => setSort(e.target.value as AtlasSortMode)}
-                  aria-label="Sort order"
+                  aria-label={t.sortLabel}
                   className="h-9 rounded-md border border-[#2B374A] bg-[#0F141C] px-2.5 text-xs text-[#CBD5E1] focus:border-[#F7931A] focus:outline-none"
                 >
                   <option value="featured">{t.sortFeatured}</option>
@@ -748,7 +777,7 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
                               {t.outlierBadge}
                             </span>
                           )}
-                          {entry.topics.slice(0, 3).map((topicId) => (
+                          {entry.topics.map((topicId) => (
                             <span
                               key={topicId}
                               className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${ATLAS_TOPIC_META[topicId].badgeClass}`}
@@ -774,7 +803,7 @@ export function SatoshiTopicAtlas({ lang }: SatoshiTopicAtlasProps) {
                         </button>
 
                         <div className="flex items-center gap-2.5 font-mono text-[10px]">
-                          {entry.hasStaticOg && (
+                          {entry.hasStaticOg && isSafeAtlasId(entry.id) && (
                             <a
                               href={`/q/${encodeURIComponent(entry.id)}`}
                               target="_blank"

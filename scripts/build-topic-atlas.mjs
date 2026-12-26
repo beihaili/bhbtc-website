@@ -170,24 +170,59 @@ function makeVerbatimSnippet(text, maxChars = 200) {
   return `${sliced || normalized.slice(0, maxChars).trim()}…`;
 }
 
+const DISALLOWED_URL_CHARS_RE =
+  /[\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff\\]/;
+const DISALLOWED_CTRL_INVIS_RE =
+  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
+const ZERO_PORT_AUTHORITY_RE = /^https?:\/\/(?:\[[^\]]+\]|[^/:?#]+):0(?:[/?#]|$)/i;
+const ENCODED_CTRL_RE = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i;
+const SAFE_ARCHIVE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
+const DISALLOWED_IDS = new Set(["__proto__", "constructor", "prototype"]);
+const ISO_UTC_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+const VALID_PLATFORMS = new Set(["bitcointalk", "p2pfoundation", "email"]);
+
+function compareCodeUnits(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function assertSafeHttpUrl(url, id) {
   if (typeof url !== "string") {
     throw new Error(`Entry ${id} has non-string sourceUrl`);
   }
+  if (DISALLOWED_URL_CHARS_RE.test(url)) {
+    throw new Error(`Entry ${id} has unsafe chars in sourceUrl: ${id}`);
+  }
+  const trimmed = url.trim();
+  if (!trimmed || ZERO_PORT_AUTHORITY_RE.test(trimmed) || ENCODED_CTRL_RE.test(trimmed)) {
+    throw new Error(`Entry ${id} has unsafe sourceUrl authority/encoding`);
+  }
+  if (trimmed.includes("%")) {
+    try {
+      if (DISALLOWED_CTRL_INVIS_RE.test(decodeURIComponent(trimmed))) {
+        throw new Error(`Entry ${id} has encoded invisible/control chars in sourceUrl`);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("encoded invisible")) {
+        throw err;
+      }
+    }
+  }
   let parsed;
   try {
-    parsed = new URL(url);
+    parsed = new URL(trimmed);
   } catch {
     throw new Error(`Entry ${id} has invalid sourceUrl: ${url}`);
   }
   if (
     (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
     parsed.username ||
-    parsed.password
+    parsed.password ||
+    parsed.port === "0" ||
+    !parsed.hostname
   ) {
-    throw new Error(`Entry ${id} has unsafe sourceUrl protocol/auth: ${url}`);
+    throw new Error(`Entry ${id} has unsafe sourceUrl protocol/auth/port: ${url}`);
   }
-  return url;
+  return parsed.toString();
 }
 
 function generateContinuousMonths(startMonth, endMonth) {
@@ -264,11 +299,48 @@ function classifyEntry(entry) {
       : ["general"];
 
   const matchedTerms = Array.from(termScores.entries())
-    .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0])))
+    .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : compareCodeUnits(a[0], b[0])))
     .slice(0, 4)
     .map(([term]) => term);
 
   return { topics, primaryTopic, matchedTerms };
+}
+
+function validateSatoshiItem(item, seenIds) {
+  if (!item || typeof item !== "object" || Array.isArray(item)) {
+    throw new Error("Invalid Satoshi item object in archive");
+  }
+  if (
+    typeof item.id !== "string" ||
+    DISALLOWED_IDS.has(item.id) ||
+    !SAFE_ARCHIVE_ID_RE.test(item.id)
+  ) {
+    throw new Error(`Invalid Satoshi item id: ${String(item.id)}`);
+  }
+  if (seenIds.has(item.id)) {
+    throw new Error(`Duplicate Satoshi item id: ${item.id}`);
+  }
+  seenIds.add(item.id);
+  if (typeof item.timestampUtc !== "string" || !ISO_UTC_TS_RE.test(item.timestampUtc)) {
+    throw new Error(`Entry ${item.id} has invalid timestampUtc: ${String(item.timestampUtc)}`);
+  }
+  if (typeof item.timestampBeijing !== "string" || !item.timestampBeijing) {
+    throw new Error(`Entry ${item.id} has invalid timestampBeijing`);
+  }
+  if (!VALID_PLATFORMS.has(item.sourcePlatform)) {
+    throw new Error(`Entry ${item.id} has invalid sourcePlatform: ${String(item.sourcePlatform)}`);
+  }
+  if (typeof item.threadTitle !== "string" || typeof item.text !== "string") {
+    throw new Error(`Entry ${item.id} has invalid threadTitle or text`);
+  }
+  if (typeof item.disputedOutlier !== "boolean") {
+    throw new Error(`Entry ${item.id} has non-boolean disputedOutlier`);
+  }
+  const month = item.timestampUtc.slice(0, 7);
+  const inVerifiedWindow = month >= "2008-10" && month <= "2010-12";
+  if (!item.disputedOutlier && !inVerifiedWindow) {
+    throw new Error(`Entry ${item.id} (${month}) is outside 2008-10..2010-12 without disputedOutlier=true`);
+  }
 }
 
 function buildAtlas(dataset) {
@@ -276,15 +348,20 @@ function buildAtlas(dataset) {
     throw new Error("Invalid satoshi-archive.json schema");
   }
 
-  const satoshiItems = dataset.items
-    .filter((item) => item && item.isSatoshi === true)
+  const seenIds = new Set();
+  const rawSatoshiItems = dataset.items.filter((item) => item && item.isSatoshi === true);
+  for (const item of rawSatoshiItems) {
+    validateSatoshiItem(item, seenIds);
+  }
+
+  const satoshiItems = rawSatoshiItems
     .slice()
     .sort((a, b) =>
       a.timestampUtc < b.timestampUtc
         ? -1
         : a.timestampUtc > b.timestampUtc
           ? 1
-          : a.id.localeCompare(b.id)
+          : compareCodeUnits(a.id, b.id)
     );
 
   const primaryCounts = Object.fromEntries(ALL_TOPICS.map((t) => [t, 0]));
@@ -315,8 +392,8 @@ function buildAtlas(dataset) {
   const entries = satoshiItems.map((item) => {
     const sourceUrl = assertSafeHttpUrl(item.sourceUrl, item.id);
     const { topics, primaryTopic, matchedTerms } = classifyEntry(item);
-    const month = String(item.timestampUtc).slice(0, 7);
-    const disputedOutlier = Boolean(item.disputedOutlier);
+    const month = item.timestampUtc.slice(0, 7);
+    const disputedOutlier = item.disputedOutlier;
 
     primaryCounts[primaryTopic] += 1;
     for (const topic of topics) {

@@ -165,18 +165,57 @@ export const ATLAS_TOPIC_META: Record<AtlasTopicId, AtlasTopicMeta> = {
   },
 };
 
+const SAFE_ATLAS_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
+const DISALLOWED_ATLAS_IDS = new Set(["__proto__", "constructor", "prototype"]);
+const DISALLOWED_URL_CHARS_RE =
+  /[\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff\\]/;
+const DISALLOWED_CTRL_INVIS_RE =
+  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
+const DISALLOWED_CTRL_INVIS_GLOBAL_RE =
+  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+const ZERO_PORT_AUTHORITY_RE = /^https?:\/\/(?:\[[^\]]+\]|[^/:?#]+):0(?:[/?#]|$)/i;
+const ENCODED_CTRL_RE = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i;
+
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export function isSafeAtlasId(rawId: unknown): rawId is string {
+  return (
+    typeof rawId === "string" &&
+    !DISALLOWED_ATLAS_IDS.has(rawId) &&
+    SAFE_ATLAS_ID_RE.test(rawId)
+  );
+}
+
 export function sanitizeExternalHttpUrl(rawUrl: string): string | null {
   if (typeof rawUrl !== "string") return null;
+  if (DISALLOWED_URL_CHARS_RE.test(rawUrl)) return null;
   const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.includes("\\") || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+  if (
+    !trimmed ||
+    ZERO_PORT_AUTHORITY_RE.test(trimmed) ||
+    ENCODED_CTRL_RE.test(trimmed)
+  ) {
     return null;
+  }
+  if (trimmed.includes("%")) {
+    try {
+      if (DISALLOWED_CTRL_INVIS_RE.test(decodeURIComponent(trimmed))) {
+        return null;
+      }
+    } catch {
+      // Fall through to URL parsing
+    }
   }
   try {
     const parsed = new URL(trimmed);
     if (
       (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
       parsed.username ||
-      parsed.password
+      parsed.password ||
+      parsed.port === "0" ||
+      !parsed.hostname
     ) {
       return null;
     }
@@ -184,6 +223,40 @@ export function sanitizeExternalHttpUrl(rawUrl: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function computeAtlasSourceBreakdown(
+  entries: readonly AtlasEntry[],
+  includeOutlier: boolean
+): Record<ArchiveSourcePlatform, number> {
+  const counts: Record<ArchiveSourcePlatform, number> = {
+    bitcointalk: 0,
+    p2pfoundation: 0,
+    email: 0,
+  };
+  for (const entry of entries) {
+    if (!includeOutlier && entry.disputedOutlier) continue;
+    if (
+      entry.sourcePlatform === "bitcointalk" ||
+      entry.sourcePlatform === "p2pfoundation" ||
+      entry.sourcePlatform === "email"
+    ) {
+      counts[entry.sourcePlatform] += 1;
+    }
+  }
+  return counts;
+}
+
+export function resolveMonthFilterForOutlierToggle(
+  timeline: readonly AtlasTimelineBucket[],
+  selectedMonth: string | null,
+  nextIncludeOutlier: boolean
+): string | null {
+  if (!selectedMonth || nextIncludeOutlier) return selectedMonth;
+  const hasVerifiedMonth = timeline.some(
+    (col) => !col.disputed && col.month === selectedMonth
+  );
+  return hasVerifiedMonth ? selectedMonth : null;
 }
 
 export function formatAtlasDayStamp(entry: Pick<AtlasEntry, "bitcoinDay" | "disputedOutlier">): string {
@@ -214,8 +287,8 @@ export function filterAtlasEntries(
   entries: readonly AtlasEntry[],
   options: AtlasFilterOptions
 ): AtlasEntry[] {
-  const cleanedQuery = options.query
-    .replace(/[\u0000-\u001f\u007f]/g, "")
+  const cleanedQuery = (typeof options.query === "string" ? options.query : "")
+    .replace(DISALLOWED_CTRL_INVIS_GLOBAL_RE, "")
     .trim()
     .slice(0, 160)
     .toLowerCase();
@@ -248,23 +321,94 @@ export function filterAtlasEntries(
         ? -1
         : a.timestampUtc > b.timestampUtc
           ? 1
-          : a.id.localeCompare(b.id);
+          : compareCodeUnits(a.id, b.id);
     }
     if (options.sort === "newest") {
       return a.timestampUtc > b.timestampUtc
         ? -1
         : a.timestampUtc < b.timestampUtc
           ? 1
-          : a.id.localeCompare(b.id);
+          : compareCodeUnits(a.id, b.id);
     }
     return a.timestampUtc < b.timestampUtc
       ? -1
       : a.timestampUtc > b.timestampUtc
         ? 1
-        : a.id.localeCompare(b.id);
+        : compareCodeUnits(a.id, b.id);
   });
 
   return filtered;
+}
+
+function isValidAtlasEntry(raw: unknown): raw is AtlasEntry {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const e = raw as Record<string, unknown>;
+  return (
+    isSafeAtlasId(e.id) &&
+    typeof e.timestampUtc === "string" &&
+    typeof e.timestampBeijing === "string" &&
+    typeof e.month === "string" &&
+    typeof e.bitcoinDay === "number" &&
+    (e.sourcePlatform === "bitcointalk" ||
+      e.sourcePlatform === "p2pfoundation" ||
+      e.sourcePlatform === "email") &&
+    typeof e.threadTitle === "string" &&
+    typeof e.snippet === "string" &&
+    Array.isArray(e.topics) &&
+    typeof e.primaryTopic === "string" &&
+    Array.isArray(e.matchedTerms) &&
+    typeof e.disputedOutlier === "boolean" &&
+    typeof e.featured === "boolean" &&
+    typeof e.hasStaticOg === "boolean" &&
+    typeof e.sourceUrl === "string" &&
+    sanitizeExternalHttpUrl(e.sourceUrl) !== null
+  );
+}
+
+function isValidAtlasDataset(raw: unknown): raw is AtlasDataset {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const data = raw as Record<string, unknown>;
+  if (
+    typeof data.version !== "number" ||
+    !Array.isArray(data.entries) ||
+    !Array.isArray(data.timeline) ||
+    !data.stats ||
+    typeof data.stats !== "object" ||
+    Array.isArray(data.stats)
+  ) {
+    return false;
+  }
+  const stats = data.stats as Record<string, unknown>;
+  if (
+    typeof stats.totalSatoshi !== "number" ||
+    typeof stats.verifiedSatoshi2008To2010 !== "number" ||
+    !stats.topicCounts ||
+    typeof stats.topicCounts !== "object" ||
+    !stats.verifiedTopicCounts ||
+    typeof stats.verifiedTopicCounts !== "object" ||
+    !stats.sourceBreakdown ||
+    typeof stats.sourceBreakdown !== "object"
+  ) {
+    return false;
+  }
+  for (const col of data.timeline) {
+    if (
+      !col ||
+      typeof col !== "object" ||
+      Array.isArray(col) ||
+      typeof (col as AtlasTimelineBucket).month !== "string" ||
+      typeof (col as AtlasTimelineBucket).disputed !== "boolean" ||
+      typeof (col as AtlasTimelineBucket).total !== "number" ||
+      !(col as AtlasTimelineBucket).counts ||
+      typeof (col as AtlasTimelineBucket).counts !== "object"
+    ) {
+      return false;
+    }
+  }
+  for (const entry of data.entries) {
+    if (!isValidAtlasEntry(entry)) return false;
+  }
+  return true;
 }
 
 let cachedAtlas: AtlasDataset | null = null;
@@ -282,18 +426,11 @@ export async function loadTopicAtlas(
         throw new Error(`Failed to load topic atlas (${res.status})`);
       }
       const data = (await res.json()) as unknown;
-      if (
-        !data ||
-        typeof data !== "object" ||
-        Array.isArray(data) ||
-        !Array.isArray((data as AtlasDataset).entries) ||
-        !Array.isArray((data as AtlasDataset).timeline)
-      ) {
+      if (!isValidAtlasDataset(data)) {
         throw new Error("Invalid satoshi-topic-atlas.json schema");
       }
-      const atlas = data as AtlasDataset;
-      cachedAtlas = atlas;
-      return atlas;
+      cachedAtlas = data;
+      return data;
     })
     .catch((err) => {
       inflightAtlas = null;
