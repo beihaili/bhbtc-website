@@ -223,7 +223,7 @@ export function parseRobotsTxt(content) {
   for (const rawLine of lines) {
     const cleanLine = rawLine.replace(/#.*$/, "").trim();
     if (!cleanLine) {
-      if (currentGroup && sawRuleInCurrentGroup) {
+      if (currentGroup) {
         groups.push(currentGroup);
         currentGroup = null;
         sawRuleInCurrentGroup = false;
@@ -1134,6 +1134,12 @@ export function checkSitemapAndLinks(distDir, options = {}) {
   }
 
   const seenLocs = new Set();
+  const allowedNonHtmlPaths = new Set(
+    options.allowedNonHtmlSitemapPaths ?? [
+      "/llms.txt",
+      "/ai/profile.json",
+    ]
+  );
   for (const loc of locs) {
     if (seenLocs.has(loc)) {
       failures.push(`sitemap.xml duplicate <loc>: ${loc}`);
@@ -1173,6 +1179,10 @@ export function checkSitemapAndLinks(distDir, options = {}) {
           `sitemap.xml URL ${loc} disagrees with page canonical ${pageCanonical || "(missing)"}`
         );
       }
+    } else if (!allowedNonHtmlPaths.has(parsed.pathname)) {
+      failures.push(
+        `sitemap.xml target is not an HTML page with canonical (unexpected non-HTML target): ${loc}`
+      );
     }
 
     const normalizedLoc = `${parsed.origin}${parsed.pathname}`;

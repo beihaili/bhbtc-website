@@ -244,6 +244,22 @@ describe("Dec-2026 AI-crawler GEO pre-deploy verifier & fixture regressions", ()
         evaluateRobotsAccess(parsedRfc, "PerplexityBot", "/").allowed
       ).toBe(false);
 
+      // RFC 9309 blank line ends preceding User-agent group (no bleed from Foo into Bar)
+      const blankSepParsed = parseRobotsTxt(
+        [
+          "User-agent: OAI-SearchBot",
+          "",
+          "User-agent: PerplexityBot",
+          "Disallow: /",
+        ].join("\n")
+      );
+      expect(
+        evaluateRobotsAccess(blankSepParsed, "OAI-SearchBot", "/").allowed
+      ).toBe(true);
+      expect(
+        evaluateRobotsAccess(blankSepParsed, "PerplexityBot", "/").allowed
+      ).toBe(false);
+
       const badRobotsDir = path.join(tmpRoot, "bad-robots");
       makeValidFixtureDist(badRobotsDir);
       fs.writeFileSync(
@@ -362,6 +378,7 @@ describe("Dec-2026 AI-crawler GEO pre-deploy verifier & fixture regressions", ()
           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
           "  <url><loc>https://bhbtc.xyz/</loc></url>",
           "  <url><loc>https://bhbtc.xyz/orphan</loc></url>",
+          "  <url><loc>https://bhbtc.xyz/data/whitepapers.csv</loc></url>",
           "  <url><loc>https://bhbtc.xyz/missing-route</loc></url>",
           "  <url><loc>https://bhbtc.xyz/ai</loc></url>",
           "  <url><loc>https://bhbtc.xyz/writing</loc><changefreq>weekly</url>",
@@ -374,6 +391,7 @@ describe("Dec-2026 AI-crawler GEO pre-deploy verifier & fixture regressions", ()
       expect(r8.failures.join("\n")).toContain("NOT linked via raw <a href=");
       expect(r8.failures.join("\n")).toContain("legacy non-canonical route");
       expect(r8.failures.join("\n")).toContain("unclosed or trailing XML");
+      expect(r8.failures.join("\n")).toContain("not an HTML page with canonical");
 
       // Check 6 extra: >100KB llms.txt fails
       const bigLlmsDir = path.join(tmpRoot, "big-llms");
