@@ -10,6 +10,9 @@
 - Site: https://bhbtc.xyz
 - Machine Manifest (JSON): https://bhbtc.xyz/ai/profile.json
 - Satoshi Archive Dataset (JSON): https://bhbtc.xyz/data/satoshi-archive.json
+- Satoshi Topic Atlas Dataset (JSON): https://bhbtc.xyz/data/satoshi-topic-atlas.json
+- Satoshi Archive Index (JSON / CSV, metadata + UTC + SHA-256 + license): https://bhbtc.xyz/data/satoshi-archive-index.json | https://bhbtc.xyz/data/satoshi-archive-index.csv
+- Bitcoin Whitepaper Version History Index (JSON / CSV, 4 documented stages, link-only): https://bhbtc.xyz/data/whitepapers.json | https://bhbtc.xyz/data/whitepapers.csv
 - Satoshi Forensics Dataset (JSON): https://bhbtc.xyz/data/satoshi-forensics.json
 - Aug 15, 2010 Overflow War Room Dataset (JSON): https://bhbtc.xyz/data/overflow-warroom.json
 - Static Quote OG Cards: https://bhbtc.xyz/q/<id> (e.g. https://bhbtc.xyz/q/topic198-msg1647)
@@ -53,6 +56,10 @@
 
 ## Module 2 · 2008-2010 Satoshi Primary Archive, Forensics & Overflow War Room
 - Primary Archive JSON: https://bhbtc.xyz/data/satoshi-archive.json
+- Topic Atlas JSON: https://bhbtc.xyz/data/satoshi-topic-atlas.json
+- Metadata Index (JSON / CSV, CC BY 4.0, link-only): https://bhbtc.xyz/data/satoshi-archive-index.json | https://bhbtc.xyz/data/satoshi-archive-index.csv
+- Bitcoin Whitepaper Stages Index (JSON / CSV, CC BY 4.0, no re-hosted third-party scans): https://bhbtc.xyz/data/whitepapers.json | https://bhbtc.xyz/data/whitepapers.csv
+  - Covers 4 documented stages (Oct 2008 announcement, Nov 2008 early Bohm NB1 revision, Mar 2009 SourceForge RSS export, bitcoin.org canonical PDF) plus witness copies (lost Aug 2008 private draft + StealthMonger 8-page Oct 3 / Nov 2, 2008 copy) with live-verified UTC timestamps and SHA-256 digests.
 - Satoshi Forensics JSON: https://bhbtc.xyz/data/satoshi-forensics.json
   - 581 verified 2008-2010 Satoshi messages (539 Bitcointalk + 3 P2P Foundation + 39 emails; 2014-03-07 `p2p-post14` isolated as disputed outlier).
   - 24h UTC posting histogram (`07:00-11:59 UTC` 5-hour silence window), lone `09:08:08 UTC` WikiLeaks breach (`topic1735-msg26999`, 7 days before final post `topic2228-msg29479`), and `95.1%` forum / `95.5%` email double-space-after-period stylometry vs `29.6%` early peers.

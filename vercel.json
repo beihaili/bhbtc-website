@@ -70,6 +70,19 @@
       ]
     },
     {
+      "source": "/data/(.*\\.csv)",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/csv; charset=utf-8"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    },
+    {
       "source": "/og/(.*\\.png)",
       "headers": [
         {

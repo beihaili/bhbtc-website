@@ -344,6 +344,103 @@ describe("satoshi-topic-atlas.json deterministic indexer & integrity", () => {
     bd.bitcointalk = -1;
     expect(computeAtlasSourceBreakdown(atlas.entries, false).bitcointalk).toBe(539);
 
+    // Prototype keys in topic filter or entry topics must never crash or match consensus-pow
+    expect(
+      filterAtlasEntries(atlas.entries, {
+        topic: "toString" as AtlasTopicId,
+        month: null,
+        platform: "all",
+        query: "",
+        includeOutlier: true,
+        sort: "oldest",
+      })
+    ).toEqual([]);
+    const protoEntry: AtlasEntry = {
+      ...atlas.entries[0]!,
+      id: "proto-entry",
+      topics: ["toString" as AtlasTopicId],
+    };
+    expect(
+      filterAtlasEntries([protoEntry], {
+        topic: "consensus-pow",
+        month: null,
+        platform: "all",
+        query: "",
+        includeOutlier: true,
+        sort: "oldest",
+      })
+    ).toEqual([]);
+
+    // WeakMap cache must invalidate on middle-element replacement and in-place entry mutation
+    const midArr = atlas.entries.slice(0, 5).map((e) => ({
+      ...e,
+      topics: [...e.topics],
+      matchedTerms: [...e.matchedTerms],
+    }));
+    filterAtlasEntries(midArr, {
+      topic: "all",
+      month: null,
+      platform: "all",
+      query: "initial",
+      includeOutlier: true,
+      sort: "oldest",
+    });
+    computeAtlasSourceBreakdown(midArr, false);
+    midArr[2] = {
+      ...midArr[2]!,
+      sourcePlatform: "email",
+      threadTitle: "xyzzy_unique_mutated_mid",
+      disputedOutlier: true,
+      timestampUtc: "2008-01-01T00:00:00Z",
+    };
+    expect(
+      filterAtlasEntries(midArr, {
+        topic: "all",
+        month: null,
+        platform: "all",
+        query: "xyzzy_unique_mutated_mid",
+        includeOutlier: true,
+        sort: "oldest",
+      }).map((e) => e.id)
+    ).toEqual([midArr[2]!.id]);
+    expect(
+      filterAtlasEntries(midArr, {
+        topic: "all",
+        month: null,
+        platform: "all",
+        query: "",
+        includeOutlier: true,
+        sort: "oldest",
+      })[0]?.id
+    ).toBe(midArr[2]!.id);
+    expect(computeAtlasSourceBreakdown(midArr, false).email).toBe(
+      midArr.filter((e) => !e.disputedOutlier && e.sourcePlatform === "email")
+        .length
+    );
+
+    midArr[0]!.threadTitle = "xyzzy_inplace_prop";
+    midArr[0]!.topics.push("privacy");
+    expect(
+      filterAtlasEntries(midArr, {
+        topic: "all",
+        month: null,
+        platform: "all",
+        query: "xyzzy_inplace_prop",
+        includeOutlier: true,
+        sort: "oldest",
+      }).map((e) => e.id)
+    ).toEqual([midArr[0]!.id]);
+    expect(
+      filterAtlasEntries(midArr, {
+        topic: "privacy",
+        month: null,
+        platform: "all",
+        query: "",
+        includeOutlier: true,
+        sort: "oldest",
+      }).some((e) => e.id === midArr[0]!.id)
+    ).toBe(true);
+
     // Unsorted entries with equal timestamps must preserve deterministic id ASC tie-breaking
     const base = atlas.entries[0]!;
     const tieEntries: AtlasEntry[] = [

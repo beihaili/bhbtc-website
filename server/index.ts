@@ -265,6 +265,9 @@ export function createApp(staticPath: string) {
         } else if (filePath.endsWith(".json")) {
           res.setHeader("Content-Type", "application/json; charset=utf-8");
           res.setHeader("Access-Control-Allow-Origin", "*");
+        } else if (filePath.endsWith(".csv")) {
+          res.setHeader("Content-Type", "text/csv; charset=utf-8");
+          res.setHeader("Access-Control-Allow-Origin", "*");
         } else if (filePath.endsWith(".png")) {
           res.setHeader("Content-Type", "image/png");
           res.setHeader("Cache-Control", "public, max-age=86400");

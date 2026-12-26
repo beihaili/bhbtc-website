@@ -178,15 +178,15 @@ const ENCODED_CTRL_RE = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i;
 const WHITESPACE_TEST_RE = /\s/;
 const WHITESPACE_SPLIT_RE = /\s+/;
 
-const TOPIC_TO_INDEX: Record<string, number> = {
-  "consensus-pow": 0,
-  "scaling-spv": 1,
-  privacy: 2,
-  "monetary-policy": 3,
-  scripting: 4,
-  governance: 5,
-  general: 6,
-};
+const TOPIC_TO_INDEX = new Map<string, number>([
+  ["consensus-pow", 0],
+  ["scaling-spv", 1],
+  ["privacy", 2],
+  ["monetary-policy", 3],
+  ["scripting", 4],
+  ["governance", 5],
+  ["general", 6],
+]);
 
 function platformToCode(platform: string): number {
   if (platform === "bitcointalk") return 0;
@@ -237,10 +237,27 @@ interface AtlasSortBucket {
   readonly byPlatform: [CompiledAtlasEntry[], CompiledAtlasEntry[], CompiledAtlasEntry[]];
 }
 
+interface EntryFieldSnapshot {
+  readonly ref: AtlasEntry;
+  readonly id: string;
+  readonly timestampUtc: string;
+  readonly month: string;
+  readonly sourcePlatform: ArchiveSourcePlatform;
+  readonly threadTitle: string;
+  readonly snippet: string;
+  readonly primaryTopic: AtlasTopicId;
+  readonly disputedOutlier: boolean;
+  readonly featured: boolean;
+  readonly topics: readonly AtlasTopicId[];
+  readonly topicsSnap: readonly AtlasTopicId[];
+  readonly matchedTerms: readonly string[];
+  readonly matchedTermsSnap: readonly string[];
+}
+
 interface AtlasDatasetIndex {
   readonly length: number;
-  readonly first: AtlasEntry | undefined;
-  readonly last: AtlasEntry | undefined;
+  readonly isFrozen: boolean;
+  readonly snapshot: EntryFieldSnapshot[] | null;
   readonly breakdownAll: Record<ArchiveSourcePlatform, number>;
   readonly breakdownVerified: Record<ArchiveSourcePlatform, number>;
   oldestCompiled: CompiledAtlasEntry[] | null;
@@ -253,20 +270,74 @@ interface AtlasDatasetIndex {
 }
 
 const atlasIndexCache = new WeakMap<readonly AtlasEntry[], AtlasDatasetIndex>();
+const frozenAtlasArrays = new WeakSet<readonly AtlasEntry[]>();
+
+function deepFreezeAtlasEntries(entries: readonly AtlasEntry[]): void {
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (Array.isArray(entry.topics)) Object.freeze(entry.topics);
+    if (Array.isArray(entry.matchedTerms)) Object.freeze(entry.matchedTerms);
+    Object.freeze(entry);
+  }
+  Object.freeze(entries);
+  frozenAtlasArrays.add(entries);
+}
+
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function snapshotMatchesEntries(
+  entries: readonly AtlasEntry[],
+  snapshot: readonly EntryFieldSnapshot[]
+): boolean {
+  const len = entries.length;
+  if (snapshot.length !== len) return false;
+  for (let i = 0; i < len; i++) {
+    const e = entries[i];
+    const s = snapshot[i];
+    if (
+      e !== s.ref ||
+      e.id !== s.id ||
+      e.timestampUtc !== s.timestampUtc ||
+      e.month !== s.month ||
+      e.sourcePlatform !== s.sourcePlatform ||
+      e.threadTitle !== s.threadTitle ||
+      e.snippet !== s.snippet ||
+      e.primaryTopic !== s.primaryTopic ||
+      e.disputedOutlier !== s.disputedOutlier ||
+      e.featured !== s.featured ||
+      e.topics !== s.topics ||
+      e.matchedTerms !== s.matchedTerms ||
+      !sameStringArray(e.topics, s.topicsSnap) ||
+      !sameStringArray(e.matchedTerms, s.matchedTermsSnap)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function getOrBuildAtlasIndex(entries: readonly AtlasEntry[]): AtlasDatasetIndex {
   const len = entries.length;
-  const first = len > 0 ? entries[0] : undefined;
-  const last = len > 0 ? entries[len - 1] : undefined;
   const cached = atlasIndexCache.get(entries);
-  if (
-    cached !== undefined &&
-    cached.length === len &&
-    cached.first === first &&
-    cached.last === last
-  ) {
-    return cached;
+  if (cached !== undefined) {
+    if (cached.isFrozen) return cached;
+    if (
+      cached.length === len &&
+      cached.snapshot !== null &&
+      snapshotMatchesEntries(entries, cached.snapshot)
+    ) {
+      return cached;
+    }
   }
+
+  const isFrozen = frozenAtlasArrays.has(entries);
+  const snapshot = isFrozen ? null : new Array<EntryFieldSnapshot>(len);
 
   const breakdownAll: Record<ArchiveSourcePlatform, number> = {
     bitcointalk: 0,
@@ -281,6 +352,24 @@ function getOrBuildAtlasIndex(entries: readonly AtlasEntry[]): AtlasDatasetIndex
 
   for (let i = 0; i < len; i++) {
     const entry = entries[i];
+    if (snapshot !== null) {
+      snapshot[i] = {
+        ref: entry,
+        id: entry.id,
+        timestampUtc: entry.timestampUtc,
+        month: entry.month,
+        sourcePlatform: entry.sourcePlatform,
+        threadTitle: entry.threadTitle,
+        snippet: entry.snippet,
+        primaryTopic: entry.primaryTopic,
+        disputedOutlier: entry.disputedOutlier,
+        featured: entry.featured,
+        topics: entry.topics,
+        topicsSnap: entry.topics.slice(),
+        matchedTerms: entry.matchedTerms,
+        matchedTermsSnap: entry.matchedTerms.slice(),
+      };
+    }
     const p = entry.sourcePlatform;
     if (p === "bitcointalk" || p === "p2pfoundation" || p === "email") {
       breakdownAll[p] += 1;
@@ -292,8 +381,8 @@ function getOrBuildAtlasIndex(entries: readonly AtlasEntry[]): AtlasDatasetIndex
 
   const index: AtlasDatasetIndex = {
     length: len,
-    first,
-    last,
+    isFrozen,
+    snapshot,
     breakdownAll,
     breakdownVerified,
     oldestCompiled: null,
@@ -320,7 +409,7 @@ function buildOldestCompiled(entries: readonly AtlasEntry[]): CompiledAtlasEntry
     let topicMask = 0;
     const topics = entry.topics;
     for (let j = 0; j < topics.length; j++) {
-      const ti = TOPIC_TO_INDEX[topics[j]];
+      const ti = TOPIC_TO_INDEX.get(topics[j]);
       if (ti !== undefined) topicMask |= 1 << ti;
     }
     compiled[i] = {
@@ -618,7 +707,7 @@ export function filterAtlasEntries(
   const filterPlatformCode =
     filterPlatform !== null ? platformToCode(filterPlatform) : -1;
   const filterTopicIdx =
-    filterTopic !== null ? TOPIC_TO_INDEX[filterTopic] : undefined;
+    filterTopic !== null ? TOPIC_TO_INDEX.get(filterTopic) : undefined;
   const filterTopicBit = filterTopicIdx !== undefined ? 1 << filterTopicIdx : 0;
 
   let candidates: CompiledAtlasEntry[] = bucket.all;
@@ -791,6 +880,7 @@ export async function loadTopicAtlas(
       if (!isValidAtlasDataset(data)) {
         throw new Error("Invalid satoshi-topic-atlas.json schema");
       }
+      deepFreezeAtlasEntries(data.entries);
       cachedAtlas = data;
       return data;
     })
