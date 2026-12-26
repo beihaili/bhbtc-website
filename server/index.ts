@@ -10,10 +10,27 @@ const __dirname = path.dirname(__filename);
 const SAFE_QUOTE_ID_RE = /^[a-zA-Z0-9-]+$/;
 const DOT_SEGMENT_RE = /(?:^|\/)\.\.?(?:\/|$)/;
 const HIDDEN_DOTFILE_RE = /(?:^|\/)\.[^/]+/;
+const ENCODED_SLASH_RE = /%2f/i;
 const MISSING_STATIC_ASSET_RE = /^\/(?:ai|data|q|og|assets|images)(?:\/.*)?$/i;
 const LOWER_STATIC_PREFIX_RE = /^\/(?:ai|data|q|og|assets|images)(?:\/|$)/;
+const ROOT_STATIC_FILES = new Set([
+  "/llms.txt",
+  "/robots.txt",
+  "/sitemap.xml",
+  "/favicon.svg",
+]);
+const STATIC_FILE_EXTENSION_RE =
+  /\.(?:json|csv|xml|txt|js|css|map|png|jpg|jpeg|svg|ico|webp|woff2?)$/i;
 const CONTROL_OR_INVISIBLE_RE =
   /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
+
+function safeDecodePath(rawPath: string): string | null {
+  try {
+    return decodeURIComponent(rawPath);
+  } catch {
+    return null;
+  }
+}
 
 const DEFAULT_CSP = [
   "default-src 'self'",
@@ -45,6 +62,7 @@ function hasTraversalOrInvalidEncoding(rawPath: string): {
 } {
   const isSuspicious = (p: string): boolean =>
     CONTROL_OR_INVISIBLE_RE.test(p) ||
+    ENCODED_SLASH_RE.test(p) ||
     p.includes("\\") ||
     p.includes("//") ||
     DOT_SEGMENT_RE.test(p) ||
@@ -104,9 +122,10 @@ export function createApp(staticPath: string) {
         "max-age=31536000; includeSubDomains"
       );
     }
+    const decodedForCsp = safeDecodePath(req.path) ?? req.path;
     res.setHeader(
       "Content-Security-Policy",
-      req.path === "/q" || req.path.startsWith("/q/")
+      decodedForCsp === "/q" || decodedForCsp.startsWith("/q/")
         ? QUOTE_REDIRECT_CSP
         : DEFAULT_CSP
     );
@@ -173,16 +192,24 @@ export function createApp(staticPath: string) {
 
   // Reject uppercase case-drift on static asset namespaces (important on case-insensitive filesystems)
   // and block any symlink escaping resolvedStaticPath before express.static serves files.
+  // Always inspect decodeURIComponent(req.path) to eliminate Express vs express.static parser differentials.
   app.use((req, res, next) => {
+    const decodedPath = safeDecodePath(req.path);
+    if (decodedPath === null) {
+      res.status(400).type("text/plain; charset=utf-8").send("Bad Request");
+      return;
+    }
+    const lowerDecoded = decodedPath.toLowerCase();
     if (
-      MISSING_STATIC_ASSET_RE.test(req.path) &&
-      !LOWER_STATIC_PREFIX_RE.test(req.path)
+      (MISSING_STATIC_ASSET_RE.test(decodedPath) &&
+        !LOWER_STATIC_PREFIX_RE.test(decodedPath)) ||
+      (ROOT_STATIC_FILES.has(lowerDecoded) && decodedPath !== lowerDecoded)
     ) {
       res.status(404).type("text/plain; charset=utf-8").send("Not Found");
       return;
     }
 
-    const relPath = req.path.replace(/^\/+/, "");
+    const relPath = decodedPath.replace(/^\/+/, "");
     if (!relPath) {
       next();
       return;
@@ -225,8 +252,8 @@ export function createApp(staticPath: string) {
         ) {
           return false;
         }
-        if (st.isDirectory()) {
-          const indexCandidate = path.join(targetPath, "index.html");
+        if (st.isDirectory() || fs.statSync(realTarget).isDirectory()) {
+          const indexCandidate = path.join(realTarget, "index.html");
           try {
             fs.lstatSync(indexCandidate);
             const realIndex = fs.realpathSync(indexCandidate);
@@ -283,6 +310,23 @@ export function createApp(staticPath: string) {
 
   // Never rewrite missing static data, agent, quote OG, bundle, or image endpoints to SPA index.html.
   // Allow legacy /ai and /ai/workbench SPA routes (with optional trailing slash) to fall through.
+  const isMissingStaticAssetPath = (p: string): boolean => {
+    if (
+      p === "/ai" ||
+      p === "/ai/" ||
+      p === "/ai/workbench" ||
+      p === "/ai/workbench/"
+    ) {
+      return false;
+    }
+    const lowerPath = p.toLowerCase();
+    return (
+      MISSING_STATIC_ASSET_RE.test(p) ||
+      ROOT_STATIC_FILES.has(lowerPath) ||
+      STATIC_FILE_EXTENSION_RE.test(p)
+    );
+  };
+
   app.get(
     [
       "/llms.txt",
@@ -303,23 +347,8 @@ export function createApp(staticPath: string) {
       "/favicon.svg",
     ],
     (req, res, next) => {
-      if (
-        req.path === "/ai" ||
-        req.path === "/ai/" ||
-        req.path === "/ai/workbench" ||
-        req.path === "/ai/workbench/"
-      ) {
-        next();
-        return;
-      }
-      const lowerPath = req.path.toLowerCase();
-      if (
-        !MISSING_STATIC_ASSET_RE.test(req.path) &&
-        lowerPath !== "/llms.txt" &&
-        lowerPath !== "/robots.txt" &&
-        lowerPath !== "/sitemap.xml" &&
-        lowerPath !== "/favicon.svg"
-      ) {
+      const decodedPath = safeDecodePath(req.path) ?? req.path;
+      if (!isMissingStaticAssetPath(decodedPath)) {
         next();
         return;
       }
@@ -327,16 +356,46 @@ export function createApp(staticPath: string) {
     }
   );
 
+  // Catch percent-encoded static namespace paths (e.g. /%64ata/missing.json) that bypass literal route match
+  app.use((req, res, next) => {
+    const decodedPath = safeDecodePath(req.path) ?? req.path;
+    if (isMissingStaticAssetPath(decodedPath)) {
+      res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+      return;
+    }
+    next();
+  });
+
   // Handle client-side routing - serve pre-rendered static route index.html when available,
   // otherwise fall back to root SPA index.html (always keeping /ai* on root SPA for redirects).
   app.get("*", (req, res) => {
-    const cleanRel = req.path.replace(/^\/+|\/+$/g, "");
-    if (cleanRel && !req.path.startsWith("/ai")) {
+    const decodedPath = safeDecodePath(req.path);
+    if (decodedPath === null) {
+      res.status(400).type("text/plain; charset=utf-8").send("Bad Request");
+      return;
+    }
+    const cleanRel = decodedPath.replace(/^\/+|\/+$/g, "");
+    if (cleanRel && !decodedPath.startsWith("/ai")) {
       const routeIndex = path.resolve(resolvedStaticPath, cleanRel, "index.html");
       const staticPrefix = resolvedStaticPath.endsWith(path.sep)
         ? resolvedStaticPath
         : `${resolvedStaticPath}${path.sep}`;
-      if (routeIndex.startsWith(staticPrefix) && fs.existsSync(routeIndex)) {
+      if (!routeIndex.startsWith(staticPrefix)) {
+        res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+        return;
+      }
+      let routeIndexExists = false;
+      try {
+        fs.lstatSync(routeIndex);
+        routeIndexExists = true;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code !== "ENOENT" && code !== "ENOTDIR") {
+          res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+          return;
+        }
+      }
+      if (routeIndexExists) {
         try {
           const realStaticRoot = fs.realpathSync(resolvedStaticPath);
           const realStaticPrefix = realStaticRoot.endsWith(path.sep)
@@ -351,12 +410,33 @@ export function createApp(staticPath: string) {
             res.sendFile(realRouteIndex);
             return;
           }
+          res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+          return;
         } catch {
-          // Fall back to SPA shell
+          res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+          return;
         }
       }
     }
-    res.sendFile(path.join(resolvedStaticPath, "index.html"));
+    const fallbackIndex = path.join(resolvedStaticPath, "index.html");
+    try {
+      const realStaticRoot = fs.realpathSync(resolvedStaticPath);
+      const realStaticPrefix = realStaticRoot.endsWith(path.sep)
+        ? realStaticRoot
+        : `${realStaticRoot}${path.sep}`;
+      const realFallbackIndex = fs.realpathSync(fallbackIndex);
+      if (
+        !realFallbackIndex.startsWith(realStaticPrefix) ||
+        !fs.statSync(realFallbackIndex).isFile()
+      ) {
+        res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+        return;
+      }
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.sendFile(realFallbackIndex);
+    } catch {
+      res.status(404).type("text/plain; charset=utf-8").send("Not Found");
+    }
   });
 
   return app;

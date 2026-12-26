@@ -35,8 +35,97 @@ const HTML_ESCAPE_MAP = Object.freeze({
   "'": "&#39;",
 });
 
+export const SAFE_POST_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+const DISALLOWED_PRERENDER_URL_CHARS_RE =
+  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\\]/;
+
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
+}
+
+export function assertSafePostSlug(id) {
+  if (typeof id !== "string" || !SAFE_POST_SLUG_RE.test(id)) {
+    throw new Error(`Invalid post id: ${String(id)}`);
+  }
+  return id;
+}
+
+export function assertSafePrerenderUrl(rawUrl, label = "url") {
+  if (
+    typeof rawUrl !== "string" ||
+    !rawUrl.trim() ||
+    DISALLOWED_PRERENDER_URL_CHARS_RE.test(rawUrl)
+  ) {
+    throw new Error(`Unsafe URL for ${label}: ${String(rawUrl)}`);
+  }
+  const trimmed = rawUrl.trim();
+  if (trimmed.startsWith("/")) {
+    if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+      throw new Error(`Protocol-relative URL rejected for ${label}: ${rawUrl}`);
+    }
+    return trimmed;
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`Malformed URL for ${label}: ${rawUrl}`);
+  }
+  if (parsed.protocol === "mailto:") {
+    if (/%0[ad]/i.test(trimmed) || !parsed.pathname) {
+      throw new Error(`Unsafe mailto URL for ${label}: ${rawUrl}`);
+    }
+    return trimmed;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(
+      `Disallowed URL protocol "${parsed.protocol}" for ${label}: ${rawUrl}`
+    );
+  }
+  if (
+    parsed.username ||
+    parsed.password ||
+    parsed.port === "0" ||
+    !parsed.hostname
+  ) {
+    throw new Error(`Unsafe HTTP(S) URL for ${label}: ${rawUrl}`);
+  }
+  return parsed.href;
+}
+
+export function resolvePrerenderOutFile(distRoot, routePath) {
+  const resolvedRoot = path.resolve(distRoot);
+  if (routePath === "/") {
+    return path.join(resolvedRoot, "index.html");
+  }
+  if (
+    typeof routePath !== "string" ||
+    !routePath.startsWith("/") ||
+    routePath.includes("\\") ||
+    routePath.includes("\0")
+  ) {
+    throw new Error(`Invalid prerender routePath: ${String(routePath)}`);
+  }
+  const relRoute = routePath.replace(/^\/+/, "");
+  const segments = relRoute.split("/");
+  if (
+    segments.length === 0 ||
+    segments.some((seg) => !seg || seg === "." || seg === "..")
+  ) {
+    throw new Error(`Unsafe prerender route segments: ${routePath}`);
+  }
+  const outFile = path.resolve(resolvedRoot, relRoute, "index.html");
+  const relFromRoot = path.relative(resolvedRoot, outFile);
+  if (
+    !relFromRoot ||
+    relFromRoot.startsWith("..") ||
+    path.isAbsolute(relFromRoot)
+  ) {
+    throw new Error(
+      `Prerender output escaped dist root: ${routePath} -> ${outFile}`
+    );
+  }
+  return outFile;
 }
 
 function escapeRegExp(str) {
@@ -45,9 +134,9 @@ function escapeRegExp(str) {
 
 function replaceMetaOrLink(html, pattern, replacement) {
   if (pattern.test(html)) {
-    return html.replace(pattern, replacement);
+    return html.replace(pattern, () => replacement);
   }
-  return html.replace("</head>", `  ${replacement}\n  </head>`);
+  return html.replace("</head>", () => `  ${replacement}\n  </head>`);
 }
 
 function applyRouteHead(templateHtml, { routePath, title, description }) {
@@ -56,7 +145,7 @@ function applyRouteHead(templateHtml, { routePath, title, description }) {
 
   out = out.replace(
     /<title>[\s\S]*?<\/title>/i,
-    `<title>${escapeHtml(title)}</title>`
+    () => `<title>${escapeHtml(title)}</title>`
   );
   out = replaceMetaOrLink(
     out,
@@ -67,7 +156,7 @@ function applyRouteHead(templateHtml, { routePath, title, description }) {
   out = out.replace(/<link\b[^>]*rel=["']canonical["'][^>]*>\s*/gi, "");
   out = out.replace(
     "</head>",
-    `  <link rel="canonical" href="${escapeHtml(canonicalUrl)}" />\n  </head>`
+    () => `  <link rel="canonical" href="${escapeHtml(canonicalUrl)}" />\n  </head>`
   );
   out = replaceMetaOrLink(
     out,
@@ -286,9 +375,10 @@ function buildHomeBody({ blogPosts, profile, HERO_COPY, HERO_METRICS, whitepaper
     .join("\n");
 
   const writingLinksHtml = blogPosts
-    .map(
-      (p) => `<li><a href="/writing/${escapeHtml(p.id)}">${escapeHtml(p.title)}</a> — ${escapeHtml(p.date)} (${escapeHtml(p.category)}, ${escapeHtml(p.readTime)}): ${escapeHtml(p.excerpt)}</li>`
-    )
+    .map((p) => {
+      const safeId = assertSafePostSlug(p.id);
+      return `<li><a href="/writing/${escapeHtml(safeId)}">${escapeHtml(p.title)}</a> — ${escapeHtml(p.date)} (${escapeHtml(p.category)}, ${escapeHtml(p.readTime)}): ${escapeHtml(p.excerpt)}</li>`;
+    })
     .join("\n");
 
   const quoteLinksHtml = staticOgItems
@@ -344,13 +434,14 @@ function buildHomeBody({ blogPosts, profile, HERO_COPY, HERO_METRICS, whitepaper
 
 function buildWritingIndexBody(blogPosts) {
   const rows = blogPosts
-    .map(
-      (post) => `<article class="mb-6 border-b border-[#2B374A] pb-4">
-  <h2 class="text-xl font-bold"><a href="/writing/${escapeHtml(post.id)}">${escapeHtml(post.title)}</a></h2>
+    .map((post) => {
+      const safeId = assertSafePostSlug(post.id);
+      return `<article class="mb-6 border-b border-[#2B374A] pb-4">
+  <h2 class="text-xl font-bold"><a href="/writing/${escapeHtml(safeId)}">${escapeHtml(post.title)}</a></h2>
   <p class="text-xs text-[#94A3B8]">${escapeHtml(post.date)} · ${escapeHtml(post.category)} · ${escapeHtml(post.readTime)} · Tags: ${escapeHtml(post.tags.join(", "))}</p>
   <p class="mt-2 text-sm text-[#CBD5E1]">${escapeHtml(post.excerpt)}</p>
-</article>`
-    )
+</article>`;
+    })
     .join("\n");
 
   return `<section>
@@ -361,17 +452,21 @@ function buildWritingIndexBody(blogPosts) {
 }
 
 function buildBlogPostBody(post, allPosts) {
+  const safePostId = assertSafePostSlug(post.id);
   const related = allPosts
     .filter((p) => p.id !== post.id)
     .slice(0, 4)
-    .map((p) => `<li><a href="/writing/${escapeHtml(p.id)}">${escapeHtml(p.title)}</a> (${escapeHtml(p.date)})</li>`)
+    .map((p) => {
+      const safeRelId = assertSafePostSlug(p.id);
+      return `<li><a href="/writing/${escapeHtml(safeRelId)}">${escapeHtml(p.title)}</a> (${escapeHtml(p.date)})</li>`;
+    })
     .join("\n");
 
   return `<article>
   <p class="text-xs font-mono text-[#F9BA56]"><a href="/writing">← Back to Research Writing</a> · ${escapeHtml(post.category)} · ${escapeHtml(post.date)} · ${escapeHtml(post.readTime)}</p>
   <h1 class="mt-3 text-3xl font-bold text-[#F8FAFC]">${escapeHtml(post.title)}</h1>
   <p class="mt-3 text-base text-[#CBD5E1]">${escapeHtml(post.excerpt)}</p>
-  <p class="mt-2 text-xs text-[#94A3B8]">Author: ${escapeHtml(post.author.name)} (@bhbtc1337) · Tags: ${escapeHtml(post.tags.join(", "))} · Published on https://bhbtc.xyz/writing/${escapeHtml(post.id)}</p>
+  <p class="mt-2 text-xs text-[#94A3B8]">Author: ${escapeHtml(post.author.name)} (@bhbtc1337) · Tags: ${escapeHtml(post.tags.join(", "))} · Published on https://bhbtc.xyz/writing/${escapeHtml(safePostId)}</p>
   <hr class="my-6 border-[#2B374A]" />
   <div class="space-y-4 text-sm leading-relaxed text-[#E2E8F0]">
     ${markdownToSemanticHtml(post.content)}
@@ -402,19 +497,19 @@ function buildProjectsBody({ profile, projectLinks }) {
         <td>sats4tokens</td>
         <td>Wave 1 · MIT</td>
         <td>Bitcoin-native LLM gateway: Key Shop (Lightning NUT-04/17, Cashu NUT-03/07/09/13, NWC NIP-47, BIP-137/322 /claim) + v2 HTTP 402 + Ed25519 receipts + WAL/NUT-13/09 crash recovery (0 sats lost). 135+ unit tests + 15 testnut E2E. Born 2026-10-02 bitcoin++ Berlin (1,161 sats first mainnet call).</td>
-        <td><a href="${escapeHtml(projectLinks.sats4tokens.mainnet)}" rel="noopener noreferrer">Mainnet</a> · <a href="${escapeHtml(projectLinks.sats4tokens.github)}" rel="noopener noreferrer">GitHub</a></td>
+        <td><a href="${escapeHtml(assertSafePrerenderUrl(projectLinks.sats4tokens.mainnet, "projectLinks.sats4tokens.mainnet"))}" rel="noopener noreferrer">Mainnet</a> · <a href="${escapeHtml(assertSafePrerenderUrl(projectLinks.sats4tokens.github, "projectLinks.sats4tokens.github"))}" rel="noopener noreferrer">GitHub</a></td>
       </tr>
       <tr>
         <td>Stories-about-Bitcoin (比特币那些事儿)</td>
         <td>Wave 2 · CC BY-SA 4.0 / MIT</td>
         <td>39 chapters across 9 eras (1976–2025), ~270,000 Chinese characters, v3.0 bilingual PDF &amp; EPUB, plus "The Garden" anthology. Zero paywall.</td>
-        <td><a href="${escapeHtml(projectLinks.storiesAboutBitcoin.zh)}" rel="noopener noreferrer">ZH Edition</a> · <a href="${escapeHtml(projectLinks.storiesAboutBitcoin.en)}" rel="noopener noreferrer">EN Edition</a> · <a href="${escapeHtml(projectLinks.storiesAboutBitcoin.github)}" rel="noopener noreferrer">GitHub</a></td>
+        <td><a href="${escapeHtml(assertSafePrerenderUrl(projectLinks.storiesAboutBitcoin.zh, "projectLinks.storiesAboutBitcoin.zh"))}" rel="noopener noreferrer">ZH Edition</a> · <a href="${escapeHtml(assertSafePrerenderUrl(projectLinks.storiesAboutBitcoin.en, "projectLinks.storiesAboutBitcoin.en"))}" rel="noopener noreferrer">EN Edition</a> · <a href="${escapeHtml(assertSafePrerenderUrl(projectLinks.storiesAboutBitcoin.github, "projectLinks.storiesAboutBitcoin.github"))}" rel="noopener noreferrer">GitHub</a></td>
       </tr>
       <tr>
         <td>Get-Started-with-Web3 &amp; Bitcoin-Study-Quests</td>
         <td>Wave 3 · MIT / CC BY 4.0</td>
         <td>585+ GitHub Stars, 11 modules, 62 lessons, 63 glossary terms, 124 bilingual AI entries, 6-tool local read-only MCP Server, and 14-day Signet/Testnet quest track with zero exchange referrals.</td>
-        <td><a href="${escapeHtml(projectLinks.getStartedWithWeb3.demo)}" rel="noopener noreferrer">Course Site</a> · <a href="${escapeHtml(projectLinks.getStartedWithWeb3.github)}" rel="noopener noreferrer">GitHub</a> · <a href="${escapeHtml(projectLinks.bitcoinStudyQuests.github)}" rel="noopener noreferrer">Signet Quests</a></td>
+        <td><a href="${escapeHtml(assertSafePrerenderUrl(projectLinks.getStartedWithWeb3.demo, "projectLinks.getStartedWithWeb3.demo"))}" rel="noopener noreferrer">Course Site</a> · <a href="${escapeHtml(assertSafePrerenderUrl(projectLinks.getStartedWithWeb3.github, "projectLinks.getStartedWithWeb3.github"))}" rel="noopener noreferrer">GitHub</a> · <a href="${escapeHtml(assertSafePrerenderUrl(projectLinks.bitcoinStudyQuests.github, "projectLinks.bitcoinStudyQuests.github"))}" rel="noopener noreferrer">Signet Quests</a></td>
       </tr>
       <tr>
         <td>Satoshi Nakamoto 2008–2010 Primary Archive</td>
@@ -449,7 +544,7 @@ function buildAboutBody({ profile, socialLinks }) {
       <tr><td>Full Node</td><td>Bitcoin Mainnet Verification</td><td>Independent Bitcoin Mainnet full node running 761GB+ chain data at block height 902,873+.</td></tr>
     </tbody>
   </table>
-  <p class="mt-4 text-sm">Profiles: <a href="${escapeHtml(socialLinks.github)}" rel="noopener noreferrer">GitHub</a> · <a href="${escapeHtml(socialLinks.xPinnedDirectory)}" rel="noopener noreferrer">X Pinned Directory</a> · <a href="/llms.txt">/llms.txt</a> · <a href="/ai/profile.json">/ai/profile.json</a></p>
+  <p class="mt-4 text-sm">Profiles: <a href="${escapeHtml(assertSafePrerenderUrl(socialLinks.github, "socialLinks.github"))}" rel="noopener noreferrer">GitHub</a> · <a href="${escapeHtml(assertSafePrerenderUrl(socialLinks.xPinnedDirectory, "socialLinks.xPinnedDirectory"))}" rel="noopener noreferrer">X Pinned Directory</a> · <a href="/llms.txt">/llms.txt</a> · <a href="/ai/profile.json">/ai/profile.json</a></p>
 </section>`;
 }
 
@@ -466,9 +561,9 @@ function buildContactBody({ profile, socialLinks }) {
       </tr>
     </thead>
     <tbody>
-      <tr><td>Email</td><td>Direct technical collaboration, research inquiries, podcast interviews</td><td><a href="${escapeHtml(socialLinks.email)}">${escapeHtml(profile.email)}</a></td></tr>
-      <tr><td>GitHub</td><td>Issues, pull requests, protocol review, dataset corrections</td><td><a href="${escapeHtml(socialLinks.github)}" rel="noopener noreferrer">github.com/${escapeHtml(profile.githubUsername)}</a></td></tr>
-      <tr><td>X (@${escapeHtml(profile.xHandle)})</td><td>Public project directory, sats4tokens updates, archival quote cards</td><td><a href="${escapeHtml(socialLinks.xPinnedDirectory)}" rel="noopener noreferrer">X Pinned Directory</a></td></tr>
+      <tr><td>Email</td><td>Direct technical collaboration, research inquiries, podcast interviews</td><td><a href="${escapeHtml(assertSafePrerenderUrl(socialLinks.email, "socialLinks.email"))}">${escapeHtml(profile.email)}</a></td></tr>
+      <tr><td>GitHub</td><td>Issues, pull requests, protocol review, dataset corrections</td><td><a href="${escapeHtml(assertSafePrerenderUrl(socialLinks.github, "socialLinks.github"))}" rel="noopener noreferrer">github.com/${escapeHtml(profile.githubUsername)}</a></td></tr>
+      <tr><td>X (@${escapeHtml(profile.xHandle)})</td><td>Public project directory, sats4tokens updates, archival quote cards</td><td><a href="${escapeHtml(assertSafePrerenderUrl(socialLinks.xPinnedDirectory, "socialLinks.xPinnedDirectory"))}" rel="noopener noreferrer">X Pinned Directory</a></td></tr>
     </tbody>
   </table>
   <p class="mt-4 text-sm text-[#94A3B8]">Recommended context to include: specific repository or protocol issue, reproduction steps or primary archive record ID, timeline, and open-source goal.</p>
@@ -488,16 +583,13 @@ function writeRouteHtml(templateHtml, { routePath, title, description, activePat
   );
   const finalHtml = cleanedTemplate.replace(
     /<div\s+id=["']root["']\s*><\/div>/i,
-    `<div id="root">\n${shellHtml}\n    </div>`
+    () => `<div id="root">\n${shellHtml}\n    </div>`
   );
   if (!finalHtml.includes(shellHtml)) {
     throw new Error(`Failed to inject pre-rendered HTML into #root for ${routePath}`);
   }
 
-  const outFile =
-    routePath === "/"
-      ? path.join(DIST_PUBLIC, "index.html")
-      : path.join(DIST_PUBLIC, routePath.replace(/^\/+/, ""), "index.html");
+  const outFile = resolvePrerenderOutFile(DIST_PUBLIC, routePath);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.writeFileSync(outFile, finalHtml, "utf8");
   return outFile;
@@ -592,9 +684,10 @@ function main() {
   );
 
   for (const post of blogPosts) {
+    const safePostId = assertSafePostSlug(post.id);
     written.push(
       writeRouteHtml(templateHtml, {
-        routePath: `/writing/${post.id}`,
+        routePath: `/writing/${safePostId}`,
         title: `${post.title} | 北海 @bhbtc1337`,
         description: post.excerpt,
         activePath: "/writing",
@@ -608,4 +701,21 @@ function main() {
   );
 }
 
-main();
+const isDirectExecution = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      fs.realpathSync(process.argv[1]) ===
+      fs.realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return (
+      path.resolve(process.argv[1]) ===
+      path.resolve(fileURLToPath(import.meta.url))
+    );
+  }
+})();
+
+if (isDirectExecution) {
+  main();
+}

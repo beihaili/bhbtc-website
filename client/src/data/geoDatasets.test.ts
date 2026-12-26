@@ -7,6 +7,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../../server/index";
+import {
+  CSV_FORMULA_PREFIX_RE,
+  assertSafeHttpUrl,
+  csvCell,
+  toCsv,
+} from "../../../scripts/build-geo-datasets.mjs";
 import type { ArchiveDataset } from "./satoshiArchive";
 import type { AtlasDataset } from "./topicAtlas";
 import { sanitizeExternalHttpUrl } from "./topicAtlas";
@@ -555,5 +561,123 @@ describe("primary-source GEO citation datasets", () => {
         { key: "Access-Control-Allow-Origin", value: "*" },
       ])
     );
+  });
+
+  it("neutralizes CWE-1236 CSV formula injection across ASCII, fullwidth, whitespace, tab/CR, and BOM prefixes without mangling numeric values", () => {
+    const formulaPayloads = [
+      "=CMD|' /C calc'!A0",
+      "+1+1",
+      "-2+3",
+      "@SUM(A1:A2)",
+      "|id",
+      "  =1+1",
+      "\uFEFF=HYPERLINK(\"https://evil.example\")",
+      "\u00A0+cmd",
+      "\u3000@sum(1,2)",
+      "\t=1+1",
+      "\tplain-tab-start",
+      "\rplain-cr-start",
+      "\uff1d1+1",
+      "\uff0b1+1",
+      "\uff0d1+1",
+      "\uff20SUM(1)",
+      "\uff5cid",
+    ];
+
+    for (const payload of formulaPayloads) {
+      expect(
+        CSV_FORMULA_PREFIX_RE.test(payload),
+        `CSV_FORMULA_PREFIX_RE must match ${JSON.stringify(payload)}`
+      ).toBe(true);
+      const encoded = csvCell(payload);
+      const parsed = parseCsv(`col\n${encoded}\n`);
+      expect(
+        parsed[1]![0],
+        `csvCell must neutralize ${JSON.stringify(payload)} with leading apostrophe`
+      ).toBe(`'${payload}`);
+    }
+
+    // Numeric cells (including negative bitcoin_day) stay unquoted numeric strings; non-finite throws
+    expect(csvCell(-64)).toBe("-64");
+    expect(csvCell(0)).toBe("0");
+    expect(csvCell(184292)).toBe("184292");
+    expect(csvCell(null)).toBe("");
+    expect(csvCell(undefined)).toBe("");
+    expect(() => csvCell(Number.NaN)).toThrow(/Non-finite/);
+    expect(() => csvCell(Number.POSITIVE_INFINITY)).toThrow(/Non-finite/);
+
+    // Plain strings without formula prefixes remain untouched; RFC 4180 quoting works cleanly
+    expect(csvCell("Bitcoin: A Peer-to-Peer Electronic Cash System")).toBe(
+      "Bitcoin: A Peer-to-Peer Electronic Cash System"
+    );
+    expect(toCsv(["a", "b"], [{ a: "=1+1,2", b: 'say "hi"' }])).toBe(
+      'a,b\n"\'=1+1,2","say ""hi"""\n'
+    );
+
+    // URL validator rejects unsafe schemes, credentials, port 0, backslashes, and control chars
+    for (const badUrl of [
+      "javascript:alert(1)",
+      "file:///etc/passwd",
+      "https://user:pass@example.com/",
+      "https://example.com:0/path",
+      "https://example.com/\\evil",
+      "https://example.com/\u202eevil",
+    ]) {
+      expect(() => assertSafeHttpUrl(badUrl, "test")).toThrow();
+    }
+    expect(assertSafeHttpUrl("https://bitcoin.org/bitcoin.pdf", "ok")).toBe(
+      "https://bitcoin.org/bitcoin.pdf"
+    );
+
+    // End-to-end generator subprocess CWE-1236 verification in isolated temp copy
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "geo-cwe1236-"));
+    try {
+      const tmpScripts = path.join(tmpDir, "scripts");
+      const tmpData = path.join(tmpDir, "client/public/data");
+      fs.mkdirSync(tmpScripts, { recursive: true });
+      fs.mkdirSync(tmpData, { recursive: true });
+      const tmpScript = path.join(tmpScripts, "build-geo-datasets.mjs");
+      fs.copyFileSync(GENERATOR_SCRIPT, tmpScript);
+
+      const archiveObj = JSON.parse(
+        fs.readFileSync(path.join(DATA_DIR, "satoshi-archive.json"), "utf8")
+      );
+      const firstSatoshi = archiveObj.items.find(
+        (it: { isSatoshi?: boolean }) => it.isSatoshi
+      );
+      const formulaTitle = '=HYPERLINK("https://evil.example","pwn")';
+      firstSatoshi.threadTitle = formulaTitle;
+      fs.writeFileSync(
+        path.join(tmpData, "satoshi-archive.json"),
+        JSON.stringify(archiveObj)
+      );
+      fs.copyFileSync(
+        path.join(DATA_DIR, "satoshi-topic-atlas.json"),
+        path.join(tmpData, "satoshi-topic-atlas.json")
+      );
+
+      const run = spawnSync(process.execPath, [tmpScript], {
+        cwd: tmpDir,
+        encoding: "utf8",
+      });
+      expect(run.status, run.stderr).toBe(0);
+
+      const emittedRows = parseCsv(
+        fs.readFileSync(
+          path.join(tmpData, "satoshi-archive-index.csv"),
+          "utf8"
+        )
+      );
+      const header = emittedRows[0]!;
+      const idIdx = header.indexOf("id");
+      const titleIdx = header.indexOf("title");
+      const targetRow = emittedRows
+        .slice(1)
+        .find((r) => r[idIdx] === firstSatoshi.id);
+      expect(targetRow).toBeDefined();
+      expect(targetRow![titleIdx]).toBe(`'${formulaTitle}`);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

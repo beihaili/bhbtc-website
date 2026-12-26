@@ -111,7 +111,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!llms\\.txt$|robots\\.txt$|sitemap\\.xml$|favicon\\.svg$|ai/|data/|q/|og/|assets/|images/|writing/?$|projects/?$|about/?$|contact/?$|writing/(?:boss-challenge-route-builder|boss-challenge-lightning-node|boss-challenge-coin-selection|default-no-trust|mom-asked-to-withdraw|night-of-312|fomo-and-shortcuts|coolest-bitcoin-transaction|bitcoin-history-intro|web3-learning-path|bitcoin-philosophy|open-source-spirit)/?$).*)",
+      "source": "/((?!llms\\.txt$|robots\\.txt$|sitemap\\.xml$|favicon\\.svg$|ai/|data/|data$|[dD][aA][tT][aA](?:/|$)|q/|og/|assets/|images/|.*\\.(?:json|csv|xml|txt|js|css|map|png|jpg|jpeg|svg|ico|webp|woff2?)$|writing/?$|projects/?$|about/?$|contact/?$|writing/(?:boss-challenge-route-builder|boss-challenge-lightning-node|boss-challenge-coin-selection|default-no-trust|mom-asked-to-withdraw|night-of-312|fomo-and-shortcuts|coolest-bitcoin-transaction|bitcoin-history-intro|web3-learning-path|bitcoin-philosophy|open-source-spirit)/?$).*)",
       "destination": "/index.html"
     },
     {

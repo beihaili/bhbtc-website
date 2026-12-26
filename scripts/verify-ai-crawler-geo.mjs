@@ -214,20 +214,29 @@ function resolveLocalUrlToFile(distDir, siteOrigin, rawUrl) {
 // ---------------------------------------------------------------------------
 
 export function parseRobotsTxt(content) {
-  const lines = String(content).split(/\r?\n/);
+  const lines = String(content).replace(/^\uFEFF/, "").split(/\r?\n/);
   const groups = [];
   const sitemaps = [];
   let currentGroup = null;
   let sawRuleInCurrentGroup = false;
 
   for (const rawLine of lines) {
-    const cleanLine = rawLine.replace(/#.*$/, "").trim();
-    if (!cleanLine) {
+    const trimmedRaw = rawLine.trim();
+    if (!trimmedRaw) {
+      // Blank line terminates preceding User-agent group (prevents rule bleed across groups)
       if (currentGroup) {
         groups.push(currentGroup);
         currentGroup = null;
         sawRuleInCurrentGroup = false;
       }
+      continue;
+    }
+    // Comment-only lines inside a group must NOT terminate the active User-agent group
+    if (trimmedRaw.startsWith("#")) {
+      continue;
+    }
+    const cleanLine = rawLine.replace(/#.*$/, "").trim();
+    if (!cleanLine) {
       continue;
     }
     const colonIdx = cleanLine.indexOf(":");
@@ -316,7 +325,8 @@ export function evaluateRobotsAccess(parsedRobots, userAgent, requestPath) {
   let bestMatch = null;
 
   for (const rule of activeRules) {
-    if (rule.type === "disallow" && rule.pattern === "") {
+    // RFC 9309: empty Allow/Disallow rule values are ignored
+    if (rule.pattern === "") {
       continue;
     }
     const pattern = rule.pattern.startsWith("/")
@@ -563,20 +573,45 @@ export function checkCanonicals(distDir, options = {}) {
       .subarray(0, CANONICAL_HEAD_BYTES)
       .toString("utf8");
 
+    const stripHeadNoise = (htmlFragment, stripUnclosed) => {
+      let cleaned = stripNonVisibleHtml(htmlFragment);
+      if (stripUnclosed) {
+        cleaned = cleaned
+          .replace(/<!--[\s\S]*$/g, " ")
+          .replace(/<(?:script|style|noscript)\b[\s\S]*$/gi, " ");
+      }
+      return cleaned;
+    };
+
+    const visibleFullHtml = stripHeadNoise(fullHtml, false);
+    const visibleFirst64KbHtml = stripHeadNoise(first64KbHtml, true);
+
     const isCanonicalLink = (attrs) => {
       if (!attrs.rel) return false;
       const tokens = attrs.rel.toLowerCase().split(/\s+/).filter(Boolean);
       return tokens.includes("canonical");
     };
 
-    const fullLinks = extractTags(fullHtml, "link").filter(isCanonicalLink);
-    const headLinks = extractTags(first64KbHtml, "link").filter(
+    const fullLinks = extractTags(visibleFullHtml, "link").filter(
+      isCanonicalLink
+    );
+    const headMatch = visibleFullHtml.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+    const canonicalInHead = headMatch
+      ? extractTags(headMatch[1], "link").filter(isCanonicalLink)
+      : [];
+    const headLinks = extractTags(visibleFirst64KbHtml, "link").filter(
       isCanonicalLink
     );
 
     if (fullLinks.length !== 1) {
       failures.push(
         `${rel}: expected exactly 1 <link rel="canonical"> in document, found ${fullLinks.length}`
+      );
+      continue;
+    }
+    if (canonicalInHead.length !== 1) {
+      failures.push(
+        `${rel}: <link rel="canonical"> must appear inside <head>...</head>`
       );
       continue;
     }
@@ -663,7 +698,7 @@ export function checkNoindex(distDir) {
 
   for (const file of htmlFiles) {
     const rel = toPosixRelative(distDir, file);
-    const html = fs.readFileSync(file, "utf8");
+    const html = stripNonVisibleHtml(fs.readFileSync(file, "utf8"));
     const metas = extractTags(html, "meta");
     for (const meta of metas) {
       const metaName = (meta.name || "").toLowerCase().trim();
@@ -892,7 +927,10 @@ export function checkDatasets(distDir, options = {}) {
     const rel = toPosixRelative(distDir, file);
     const raw = fs.readFileSync(file, "utf8");
     const trimmed = raw.trimStart();
-    if (/^<!doctype\b|^<html\b|^<head\b|^<body\b|^</i.test(trimmed)) {
+    if (
+      /^<!doctype\b|^<html\b|^<head\b|^<body\b|^</i.test(trimmed) ||
+      /^"\s*<(?:!doctype|html|head|body|script)\b/i.test(trimmed)
+    ) {
       failures.push(`${rel}: contains HTML markup (soft-200 HTML shell)`);
       continue;
     }
@@ -940,9 +978,18 @@ export function checkDatasets(distDir, options = {}) {
       if (!Array.isArray(dp.resources) || dp.resources.length === 0) {
         failures.push("data/datapackage.json has no resources");
       } else {
+        const resolvedDataDir = path.resolve(distDir, "data");
+        const dataDirPrefix = `${resolvedDataDir}${path.sep}`;
         for (const res of dp.resources) {
-          const targetPath = path.join(distDir, "data", String(res.path || ""));
-          if (!fs.existsSync(targetPath)) {
+          const targetPath = path.resolve(
+            resolvedDataDir,
+            String(res.path || "")
+          );
+          if (
+            !targetPath.startsWith(dataDirPrefix) ||
+            !fs.existsSync(targetPath) ||
+            !fs.statSync(targetPath).isFile()
+          ) {
             failures.push(
               `datapackage.json resource missing on disk: data/${res.path}`
             );
@@ -965,6 +1012,19 @@ export function checkDatasets(distDir, options = {}) {
             failures.push(
               `datapackage.json URL mismatch for ${res.path}: expected ${expectedUrl}, got ${res.url}`
             );
+          }
+          if (res.format === "csv" && Array.isArray(res.schema?.fields)) {
+            const parsedRows = parseStrictCsv(buf.toString("utf8"));
+            const expectedCols = res.schema.fields.map((f) => f.name);
+            const actualCols = parsedRows[0] || [];
+            if (
+              actualCols.length !== expectedCols.length ||
+              expectedCols.some((col, idx) => actualCols[idx] !== col)
+            ) {
+              failures.push(
+                `datapackage.json CSV schema header mismatch for ${res.path}: expected [${expectedCols.join(",")}], got [${actualCols.join(",")}]`
+              );
+            }
           }
           if (typeof res.row_count === "number") {
             const text = buf.toString("utf8");
@@ -1162,6 +1222,13 @@ export function checkSitemapAndLinks(distDir, options = {}) {
       continue;
     }
 
+    if (parsed.search || parsed.hash) {
+      failures.push(
+        `sitemap.xml URL must not include query string or fragment: ${loc}`
+      );
+      continue;
+    }
+
     if (LEGACY_NON_CANONICAL_PATHS.has(parsed.pathname)) {
       failures.push(`sitemap.xml contains legacy non-canonical route: ${loc}`);
     }
@@ -1247,10 +1314,20 @@ export function verifyDistGeo(options = {}) {
   };
 }
 
-const isDirectExecution =
-  Boolean(process.argv[1]) &&
-  path.resolve(process.argv[1]) ===
-    path.resolve(fileURLToPath(import.meta.url));
+const isDirectExecution = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      fs.realpathSync(process.argv[1]) ===
+      fs.realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return (
+      path.resolve(process.argv[1]) ===
+      path.resolve(fileURLToPath(import.meta.url))
+    );
+  }
+})();
 
 if (isDirectExecution) {
   const args = Object.fromEntries(

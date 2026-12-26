@@ -18,6 +18,11 @@ import {
   parseRobotsTxt,
   verifyDistGeo,
 } from "../../../scripts/verify-ai-crawler-geo.mjs";
+import {
+  assertSafePostSlug,
+  assertSafePrerenderUrl,
+  resolvePrerenderOutFile,
+} from "../../../scripts/prerender-routes.mjs";
 import { blogPosts } from "./blogPosts";
 
 const CURRENT_DIR =
@@ -260,6 +265,20 @@ describe("Dec-2026 AI-crawler GEO pre-deploy verifier & fixture regressions", ()
         evaluateRobotsAccess(blankSepParsed, "PerplexityBot", "/").allowed
       ).toBe(false);
 
+      // RFC 9309 comment-only line inside group must NOT drop subsequent Disallow,
+      // empty Allow: must be ignored (not treated as Allow: /), and UTF-8 BOM must be stripped
+      const commentInGroupParsed = parseRobotsTxt(
+        [
+          "\uFEFFUser-agent: GPTBot",
+          "# Explicitly block training crawler",
+          "Disallow: /",
+          "Allow:",
+        ].join("\n")
+      );
+      expect(
+        evaluateRobotsAccess(commentInGroupParsed, "GPTBot", "/").allowed
+      ).toBe(false);
+
       const badRobotsDir = path.join(tmpRoot, "bad-robots");
       makeValidFixtureDist(badRobotsDir);
       fs.writeFileSync(
@@ -322,6 +341,22 @@ describe("Dec-2026 AI-crawler GEO pre-deploy verifier & fixture regressions", ()
       expect(r4Dup.ok).toBe(false);
       expect(r4Dup.failures.join("\n")).toContain("Duplicate canonical");
 
+      // Check 4 extra: commented-out, script-embedded, or <body>-only canonicals must fail
+      const spoofCanonDir = path.join(tmpRoot, "spoof-canon");
+      makeValidFixtureDist(spoofCanonDir);
+      fs.writeFileSync(
+        path.join(spoofCanonDir, "index.html"),
+        `<!doctype html><html><head><!-- <link rel="canonical" href="https://bhbtc.xyz/" /> --></head><body><p>commented</p></body></html>`
+      );
+      fs.writeFileSync(
+        path.join(spoofCanonDir, "writing", "index.html"),
+        `<!doctype html><html><head><title>Writing</title></head><body><link rel="canonical" href="https://bhbtc.xyz/writing" /><p>in body</p></body></html>`
+      );
+      const r4Spoof = checkCanonicals(spoofCanonDir);
+      expect(r4Spoof.ok).toBe(false);
+      expect(r4Spoof.failures.join("\n")).toContain("found 0");
+      expect(r4Spoof.failures.join("\n")).toContain("<head>...</head>");
+
       // Check 5: accidental production noindex
       const noindexDir = path.join(tmpRoot, "bad-noindex");
       makeValidFixtureDist(noindexDir);
@@ -352,16 +387,42 @@ describe("Dec-2026 AI-crawler GEO pre-deploy verifier & fixture regressions", ()
       expect(r6b.ok).toBe(false);
       expect(r6b.failures.join("\n")).toContain("does not resolve");
 
-      // Check 7: soft-200 HTML inside JSON/CSV
+      // Check 7: soft-200 HTML inside JSON/CSV + datapackage path traversal
       const badDataDir = path.join(tmpRoot, "bad-data");
       makeValidFixtureDist(badDataDir);
       fs.writeFileSync(
         path.join(badDataDir, "data", "whitepapers.csv"),
         "<!doctype html><html><body>404 rewrite</body></html>"
       );
+      fs.writeFileSync(
+        path.join(badDataDir, "data", "whitepapers.json"),
+        "<!doctype html><html><body>404 rewrite</body></html>"
+      );
       const r7 = checkDatasets(badDataDir);
       expect(r7.ok).toBe(false);
-      expect(r7.failures.join("\n")).toContain("soft-200 HTML");
+      expect(r7.failures.join("\n")).toContain("whitepapers.csv: contains HTML markup (soft-200 HTML");
+      expect(r7.failures.join("\n")).toContain("whitepapers.json: contains HTML markup (soft-200 HTML");
+
+      const badDpDir = path.join(tmpRoot, "bad-dp");
+      makeValidFixtureDist(badDpDir);
+      const dpObj = JSON.parse(
+        fs.readFileSync(path.join(badDpDir, "data", "datapackage.json"), "utf8")
+      );
+      dpObj.resources[0].path = "../index.html";
+      dpObj.resources[1].schema = {
+        fields: [
+          { name: "wrong_col", type: "string" },
+          { name: "label", type: "string" },
+        ],
+      };
+      fs.writeFileSync(
+        path.join(badDpDir, "data", "datapackage.json"),
+        JSON.stringify(dpObj)
+      );
+      const r7Dp = checkDatasets(badDpDir);
+      expect(r7Dp.ok).toBe(false);
+      expect(r7Dp.failures.join("\n")).toContain("resource missing on disk");
+      expect(r7Dp.failures.join("\n")).toContain("CSV schema header mismatch");
 
       // Check 8: sitemap URL not linked in raw HTML / invalid XML / legacy route / missing target
       const badSitemapDir = path.join(tmpRoot, "bad-sitemap");
@@ -379,6 +440,8 @@ describe("Dec-2026 AI-crawler GEO pre-deploy verifier & fixture regressions", ()
           "  <url><loc>https://bhbtc.xyz/</loc></url>",
           "  <url><loc>https://bhbtc.xyz/orphan</loc></url>",
           "  <url><loc>https://bhbtc.xyz/data/whitepapers.csv</loc></url>",
+          "  <url><loc>https://bhbtc.xyz/data/whitepapers.json</loc></url>",
+          "  <url><loc>https://bhbtc.xyz/llms.txt?utm=1</loc></url>",
           "  <url><loc>https://bhbtc.xyz/missing-route</loc></url>",
           "  <url><loc>https://bhbtc.xyz/ai</loc></url>",
           "  <url><loc>https://bhbtc.xyz/writing</loc><changefreq>weekly</url>",
@@ -391,7 +454,10 @@ describe("Dec-2026 AI-crawler GEO pre-deploy verifier & fixture regressions", ()
       expect(r8.failures.join("\n")).toContain("NOT linked via raw <a href=");
       expect(r8.failures.join("\n")).toContain("legacy non-canonical route");
       expect(r8.failures.join("\n")).toContain("unclosed or trailing XML");
+      expect(r8.failures.join("\n")).toContain("whitepapers.csv");
+      expect(r8.failures.join("\n")).toContain("whitepapers.json");
       expect(r8.failures.join("\n")).toContain("not an HTML page with canonical");
+      expect(r8.failures.join("\n")).toContain("query string or fragment");
 
       // Check 6 extra: >100KB llms.txt fails
       const bigLlmsDir = path.join(tmpRoot, "big-llms");
@@ -497,8 +563,338 @@ describe("Dec-2026 AI-crawler GEO pre-deploy verifier & fixture regressions", ()
       expect(idxHtml.body).toContain("<thead>");
       expect(idxHtml.body).toContain("<th>");
       expect(idxHtml.body).toContain("topic198-msg1647");
+
+      // Astra W3-61 P1-3: Live Express HTTP returns real 404 (never soft-200 HTML) on missing /data/*.{json,csv}
+      // and exact application/json or text/csv MIME on real datasets.
+      for (const missingEndpoint of [
+        "/data/definitely-missing.json",
+        "/data/missing.csv",
+        "/data%2fmissing.json",
+        "/%64ata/missing.csv",
+      ]) {
+        const miss = await rawGet(addr.port, missingEndpoint);
+        expect(miss.status, `expected real 404 for ${missingEndpoint}`).toBe(404);
+        expect(String(miss.headers["content-type"] || "")).toContain("text/plain");
+        expect(miss.body).not.toMatch(/<!doctype html/i);
+      }
+
+      const liveDp = await rawGet(addr.port, "/data/datapackage.json");
+      expect(liveDp.status).toBe(200);
+      expect(String(liveDp.headers["content-type"]).toLowerCase()).toBe(
+        "application/json; charset=utf-8"
+      );
+      expect(JSON.parse(liveDp.body).profile).toBe("data-package");
+
+      const liveWpCsv = await rawGet(addr.port, "/data/whitepapers.csv");
+      expect(liveWpCsv.status).toBe(200);
+      expect(String(liveWpCsv.headers["content-type"]).toLowerCase()).toBe(
+        "text/csv; charset=utf-8"
+      );
+      expect(liveWpCsv.body.startsWith("stage_id,")).toBe(true);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("enforces Astra W3-61 P1-1 slug/path containment and P1-2 URL protocol validation in prerender-routes.mjs", () => {
+    // P1-1: strict post slug allowlist & DIST_PUBLIC path.relative containment
+    expect(assertSafePostSlug("boss-challenge-route-builder")).toBe(
+      "boss-challenge-route-builder"
+    );
+    for (const badSlug of [
+      "../../outside",
+      "../escape",
+      "post/nested",
+      "post\\back",
+      "-leading-dash",
+      "UPPERCASE",
+      "post.html",
+      "",
+    ]) {
+      expect(() => assertSafePostSlug(badSlug), badSlug).toThrow();
+    }
+
+    const fakeDist = path.join(os.tmpdir(), "fake-dist-public");
+    expect(resolvePrerenderOutFile(fakeDist, "/")).toBe(
+      path.join(path.resolve(fakeDist), "index.html")
+    );
+    expect(resolvePrerenderOutFile(fakeDist, "/writing/post-1")).toBe(
+      path.join(path.resolve(fakeDist), "writing", "post-1", "index.html")
+    );
+    for (const badRoute of [
+      "/writing/../../outside",
+      "/../outside",
+      "/writing/./post-1",
+      "/writing\\evil",
+      "relative-no-slash",
+    ]) {
+      expect(() => resolvePrerenderOutFile(fakeDist, badRoute), badRoute).toThrow();
+    }
+
+    // P1-2: URL protocol validation before href injection
+    expect(assertSafePrerenderUrl("https://github.com/beihaili/sats4tokens")).toBe(
+      "https://github.com/beihaili/sats4tokens"
+    );
+    expect(assertSafePrerenderUrl("mailto:libohan0218@gmail.com")).toBe(
+      "mailto:libohan0218@gmail.com"
+    );
+    expect(assertSafePrerenderUrl("/data/whitepapers.html")).toBe(
+      "/data/whitepapers.html"
+    );
+    for (const badUrl of [
+      "javascript:alert(document.domain)",
+      "JAVASCRIPT:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript:msgbox(1)",
+      "file:///etc/passwd",
+      "ftp://evil.example/file",
+      "ws://evil.example/socket",
+      "//evil.example/phish",
+      "/\\evil.example/phish",
+      "https://user:pass@evil.example/",
+      "https://evil.example:0/path",
+      "mailto:a@b.com%0d%0abcc:evil@x.com",
+      "",
+    ]) {
+      expect(() => assertSafePrerenderUrl(badUrl, "test"), badUrl).toThrow();
+    }
+  });
+
+  it("blocks encoded slashes, percent-encoded symlink escapes, case-drift, and soft-200 HTML on missing /data/*.{json,csv} in Express prerender routing", async () => {
+    const tmpStatic = fs.mkdtempSync(
+      path.join(os.tmpdir(), "bhbtc-prerender-sec-")
+    );
+    const outsideDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "bhbtc-prerender-out-")
+    );
+    try {
+      fs.mkdirSync(path.join(tmpStatic, "ai"), { recursive: true });
+      fs.mkdirSync(path.join(tmpStatic, "data"), { recursive: true });
+      fs.mkdirSync(path.join(tmpStatic, "q", "email-1"), { recursive: true });
+      fs.mkdirSync(path.join(tmpStatic, "q", "sym-escape"), {
+        recursive: true,
+      });
+      fs.mkdirSync(path.join(tmpStatic, "writing", "post-1"), {
+        recursive: true,
+      });
+      fs.mkdirSync(path.join(tmpStatic, "writing", "sym-route"), {
+        recursive: true,
+      });
+      fs.mkdirSync(path.join(tmpStatic, "inside-trap"), { recursive: true });
+
+      fs.writeFileSync(
+        path.join(tmpStatic, "index.html"),
+        "<!doctype html><html><body>ROOT_SPA_SHELL</body></html>"
+      );
+      fs.writeFileSync(path.join(tmpStatic, "llms.txt"), "# llms\n");
+      fs.writeFileSync(
+        path.join(tmpStatic, "robots.txt"),
+        "User-agent: *\nAllow: /\n"
+      );
+      fs.writeFileSync(
+        path.join(tmpStatic, "sitemap.xml"),
+        '<?xml version="1.0"?><urlset></urlset>\n'
+      );
+      fs.writeFileSync(
+        path.join(tmpStatic, "ai", "profile.json"),
+        '{"ok":true}'
+      );
+      fs.writeFileSync(
+        path.join(tmpStatic, "data", "whitepapers.json"),
+        '{"stages":[]}'
+      );
+      fs.writeFileSync(
+        path.join(tmpStatic, "data", "whitepapers.csv"),
+        "stage_id,label\ns1,Stage 1\n"
+      );
+      fs.writeFileSync(
+        path.join(tmpStatic, "q", "email-1", "index.html"),
+        "<!doctype html><html><body>QUOTE_OK</body></html>"
+      );
+      fs.writeFileSync(
+        path.join(tmpStatic, "writing", "index.html"),
+        "<!doctype html><html><body>PRERENDER_WRITING</body></html>"
+      );
+      fs.writeFileSync(
+        path.join(tmpStatic, "writing", "post-1", "index.html"),
+        "<!doctype html><html><body>PRERENDER_POST_1</body></html>"
+      );
+
+      const secretJson = path.join(outsideDir, "secret.json");
+      const secretHtml = path.join(outsideDir, "secret.html");
+      fs.writeFileSync(secretJson, '{"secret":"OUTSIDE_SECRET_JSON"}');
+      fs.writeFileSync(secretHtml, "OUTSIDE_SECRET_HTML");
+
+      fs.symlinkSync(secretJson, path.join(tmpStatic, "ai", "leak.json"));
+      fs.symlinkSync(
+        secretHtml,
+        path.join(tmpStatic, "q", "sym-escape", "index.html")
+      );
+      fs.symlinkSync(
+        secretHtml,
+        path.join(tmpStatic, "writing", "sym-route", "index.html")
+      );
+      fs.symlinkSync(
+        secretHtml,
+        path.join(tmpStatic, "inside-trap", "index.html")
+      );
+      fs.symlinkSync(
+        path.join(tmpStatic, "inside-trap"),
+        path.join(tmpStatic, "writing", "sym-inside")
+      );
+
+      const app = createApp(tmpStatic);
+      const server = http.createServer(app);
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve)
+      );
+      const addr = server.address();
+      if (!addr || typeof addr === "string") throw new Error("bad addr");
+
+      try {
+        const blocked404Paths = [
+          // Encoded slashes (%2f / %2F / %252f)
+          "/data%2fmissing.json",
+          "/data%2Fmissing.csv",
+          "/data%252fmissing.json",
+          "/q%2fsym-escape%2findex.html",
+          "/ai%2fleak.json",
+          "/writing%2fpost-1",
+          "/Q%2femail-1/index.html",
+          // Percent-encoded filename/prefix symlink escapes
+          "/ai/%6ceak.json",
+          "/%61i/leak.json",
+          "/q/%73ym-escape/index.html",
+          "/%77riting/sym-route",
+          "/%77riting/sym-route/",
+          "/writing/sym-route",
+          "/writing/sym-route/",
+          "/writing/sym-inside",
+          "/writing/sym-inside/",
+          // Missing /data/*.json & /data/*.csv (raw, percent-encoded, case-drift) + bare /data + unknown machine/asset extensions (Astra W3-64 A2) -> real 404, never soft-200 HTML
+          "/data",
+          "/DATA",
+          "/data/missing.json",
+          "/data/missing.csv",
+          "/%64ata/missing.json",
+          "/%64ata/missing.csv",
+          "/DATA/missing.json",
+          "/DATA/whitepapers.json",
+          "/%44ATA/whitepapers.json",
+          "/missing.json",
+          "/missing.csv",
+          "/app.js",
+          "/bundle.css",
+          "/bundle.js.map",
+          "/feed.xml",
+          "/notes.txt",
+          "/logo.png",
+          "/icon.svg",
+          "/favicon.ico",
+          "/LLMS.TXT",
+          "/ROBOTS.TXT",
+          "/SITEMAP.XML",
+          // Traversal & dot-segments on prerendered routes (.. , %2e%2e , single-dot . / %2e)
+          "/writing/..",
+          "/writing/%2e%2e/llms.txt",
+          "/writing/%252e%252e/llms.txt",
+          "/writing/./post-1",
+          "/writing/%2e/post-1",
+        ];
+
+        for (const p of blocked404Paths) {
+          const res = await rawGet(addr.port, p);
+          expect(res.status, `expected 404 for ${p}`).toBe(404);
+          expect(res.body, `must not leak secret for ${p}`).not.toContain(
+            "OUTSIDE_SECRET"
+          );
+          expect(res.body, `must not return soft-200 SPA for ${p}`).not.toContain(
+            "ROOT_SPA_SHELL"
+          );
+        }
+
+        // Valid prerendered & static routes still work cleanly
+        const writingRes = await rawGet(addr.port, "/writing");
+        expect(writingRes.status).toBe(200);
+        expect(writingRes.body).toContain("PRERENDER_WRITING");
+
+        const postRes = await rawGet(addr.port, "/writing/post-1");
+        expect(postRes.status).toBe(200);
+        expect(postRes.body).toContain("PRERENDER_POST_1");
+
+        const aiRes = await rawGet(addr.port, "/ai");
+        expect(aiRes.status).toBe(200);
+        expect(aiRes.body).toContain("ROOT_SPA_SHELL");
+
+        const wpJsonRes = await rawGet(addr.port, "/data/whitepapers.json");
+        expect(wpJsonRes.status).toBe(200);
+        expect(wpJsonRes.headers["access-control-allow-origin"]).toBe("*");
+
+        const wpCsvRes = await rawGet(addr.port, "/data/whitepapers.csv");
+        expect(wpCsvRes.status).toBe(200);
+        expect(wpCsvRes.headers["access-control-allow-origin"]).toBe("*");
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+
+      // Astra W3-64 A4: final root index.html fallback must verify realpath containment (never follow escaping symlink)
+      const symSpaStatic = fs.mkdtempSync(
+        path.join(os.tmpdir(), "bhbtc-sym-spa-")
+      );
+      try {
+        fs.symlinkSync(secretHtml, path.join(symSpaStatic, "index.html"));
+        const symApp = createApp(symSpaStatic);
+        const symSrv = http.createServer(symApp);
+        await new Promise<void>((resolve) =>
+          symSrv.listen(0, "127.0.0.1", resolve)
+        );
+        const symAddr = symSrv.address();
+        if (!symAddr || typeof symAddr === "string") throw new Error("bad addr");
+        try {
+          const escapedFallback = await rawGet(symAddr.port, "/does-not-exist");
+          expect(escapedFallback.status).toBe(404);
+          expect(escapedFallback.body).not.toContain("OUTSIDE_SECRET_HTML");
+        } finally {
+          await new Promise<void>((resolve) => symSrv.close(() => resolve()));
+        }
+      } finally {
+        fs.rmSync(symSpaStatic, { recursive: true, force: true });
+      }
+
+      // Astra W3-64 A1: vercel.json SPA catch-all rewrite excludes bare /data, /DATA/*, and static/machine extensions
+      const vercelCfg = JSON.parse(
+        fs.readFileSync(path.join(REPO_ROOT, "vercel.json"), "utf8")
+      );
+      const spaCatchAllRe = new RegExp(`^${vercelCfg.rewrites[0].source}$`);
+      for (const excluded of [
+        "/data",
+        "/data/missing.json",
+        "/DATA/missing.json",
+        "/Data",
+        "/missing.json",
+        "/missing.csv",
+        "/app.js",
+        "/style.css",
+        "/feed.xml",
+        "/notes.txt",
+        "/img.png",
+        "/icon.svg",
+        "/favicon.ico",
+      ]) {
+        expect(
+          spaCatchAllRe.test(excluded),
+          `vercel.json SPA catch-all must NOT rewrite ${excluded}`
+        ).toBe(false);
+      }
+      for (const spaAllowed of ["/ai", "/lab", "/nonexistent-qa"]) {
+        expect(
+          spaCatchAllRe.test(spaAllowed),
+          `vercel.json SPA catch-all should still rewrite ${spaAllowed}`
+        ).toBe(true);
+      }
+    } finally {
+      fs.rmSync(tmpStatic, { recursive: true, force: true });
+      fs.rmSync(outsideDir, { recursive: true, force: true });
     }
   });
 });

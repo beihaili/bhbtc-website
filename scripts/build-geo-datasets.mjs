@@ -50,8 +50,8 @@ const SITE_DATA_BASE_URL = "https://bhbtc.xyz/data";
 
 const DISALLOWED_URL_CHARS_RE =
   /[\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff\\]/;
-const CSV_FORMULA_PREFIX_RE =
-  /^[\u0000-\u0020\u0085\u00a0\u1680\u2000-\u200f\u2028-\u202f\u205f\u3000\ufeff]*[=+\-@|\uff1d\uff0b\uff0d\uff20\uff5c]/;
+export const CSV_FORMULA_PREFIX_RE =
+  /^(?:[\t\r]|[\u0000-\u0020\u0085\u00a0\u1680\u2000-\u200f\u2028-\u202f\u205f\u3000\ufeff]*[=+\-@|\uff1d\uff0b\uff0d\uff20\uff5c])/;
 
 function sha256Hex(input) {
   return crypto.createHash("sha256").update(input).digest("hex");
@@ -61,7 +61,7 @@ function compareCodeUnits(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function assertSafeHttpUrl(rawUrl, label) {
+export function assertSafeHttpUrl(rawUrl, label) {
   if (typeof rawUrl !== "string" || DISALLOWED_URL_CHARS_RE.test(rawUrl)) {
     throw new Error(`Unsafe URL for ${label}`);
   }
@@ -79,7 +79,7 @@ function assertSafeHttpUrl(rawUrl, label) {
   return parsed.toString();
 }
 
-function csvCell(value) {
+export function csvCell(value) {
   if (value === null || value === undefined) return "";
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {
@@ -95,7 +95,7 @@ function csvCell(value) {
   return safe;
 }
 
-function toCsv(columns, rows) {
+export function toCsv(columns, rows) {
   const lines = [columns.join(",")];
   for (const row of rows) {
     lines.push(columns.map((col) => csvCell(row[col])).join(","));
@@ -1179,4 +1179,21 @@ function main() {
   }
 }
 
-main();
+const isDirectExecution = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      fs.realpathSync(process.argv[1]) ===
+      fs.realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return (
+      path.resolve(process.argv[1]) ===
+      path.resolve(fileURLToPath(import.meta.url))
+    );
+  }
+})();
+
+if (isDirectExecution) {
+  main();
+}
