@@ -19,6 +19,7 @@
   "endpoints": {
     "llms_txt": "https://bhbtc.xyz/llms.txt",
     "profile_json": "https://bhbtc.xyz/ai/profile.json",
+    "datapackage_json": "https://bhbtc.xyz/data/datapackage.json",
     "satoshi_archive_json": "https://bhbtc.xyz/data/satoshi-archive.json",
     "satoshi_topic_atlas_json": "https://bhbtc.xyz/data/satoshi-topic-atlas.json",
     "satoshi_archive_index_json": "https://bhbtc.xyz/data/satoshi-archive-index.json",
@@ -85,6 +86,7 @@
     "name": "2008-2010 Satoshi Nakamoto Primary Archive",
     "dataset_url": "https://bhbtc.xyz/data/satoshi-archive.json",
     "topic_atlas_url": "https://bhbtc.xyz/data/satoshi-topic-atlas.json",
+    "datapackage_url": "https://bhbtc.xyz/data/datapackage.json",
     "archive_index_json_url": "https://bhbtc.xyz/data/satoshi-archive-index.json",
     "archive_index_csv_url": "https://bhbtc.xyz/data/satoshi-archive-index.csv",
     "whitepapers_json_url": "https://bhbtc.xyz/data/whitepapers.json",

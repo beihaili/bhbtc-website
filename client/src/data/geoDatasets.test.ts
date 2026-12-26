@@ -1,14 +1,19 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { createApp } from "../../../server/index";
 import type { ArchiveDataset } from "./satoshiArchive";
 import type { AtlasDataset } from "./topicAtlas";
 import { sanitizeExternalHttpUrl } from "./topicAtlas";
 
-const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+const CURRENT_DIR =
+  import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(CURRENT_DIR, "../../..");
 const DATA_DIR = path.join(REPO_ROOT, "client/public/data");
 const GENERATOR_SCRIPT = path.join(REPO_ROOT, "scripts/build-geo-datasets.mjs");
 
@@ -21,6 +26,9 @@ function parseCsv(text: string): string[][] {
   let row: string[] = [];
   let field = "";
   let inQuotes = false;
+  let atFieldStart = true;
+  let justClosedQuote = false;
+
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]!;
     if (inQuotes) {
@@ -30,31 +38,123 @@ function parseCsv(text: string): string[][] {
           i += 1;
         } else {
           inQuotes = false;
+          justClosedQuote = true;
         }
       } else {
         field += ch;
       }
       continue;
     }
+
+    if (justClosedQuote) {
+      if (ch === ",") {
+        row.push(field);
+        field = "";
+        justClosedQuote = false;
+        atFieldStart = true;
+      } else if (ch === "\r") {
+        if (text[i + 1] !== "\n") {
+          throw new Error(
+            `Strict CSV error: stray CR after closing quote at index ${i}`
+          );
+        }
+        i += 1;
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = "";
+        justClosedQuote = false;
+        atFieldStart = true;
+      } else if (ch === "\n") {
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = "";
+        justClosedQuote = false;
+        atFieldStart = true;
+      } else {
+        throw new Error(
+          `Strict CSV error: unexpected character ${JSON.stringify(ch)} after closing quote at index ${i}`
+        );
+      }
+      continue;
+    }
+
     if (ch === '"') {
+      if (!atFieldStart) {
+        throw new Error(
+          `Strict CSV error: unexpected mid-field quote at index ${i}`
+        );
+      }
       inQuotes = true;
+      atFieldStart = false;
     } else if (ch === ",") {
       row.push(field);
       field = "";
+      atFieldStart = true;
+    } else if (ch === "\r") {
+      if (text[i + 1] !== "\n") {
+        throw new Error(
+          `Strict CSV error: bare CR in unquoted field at index ${i}`
+        );
+      }
+      i += 1;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+      atFieldStart = true;
     } else if (ch === "\n") {
       row.push(field);
       rows.push(row);
       row = [];
       field = "";
-    } else if (ch !== "\r") {
+      atFieldStart = true;
+    } else {
       field += ch;
+      atFieldStart = false;
     }
   }
-  if (field.length > 0 || row.length > 0) {
+
+  if (inQuotes) {
+    throw new Error("Strict CSV error: unclosed quoted field at EOF");
+  }
+  if (!atFieldStart || justClosedQuote || row.length > 0) {
     row.push(field);
     rows.push(row);
   }
   return rows;
+}
+
+function rawHttpGet(
+  port: number,
+  rawPath: string,
+  headers: Record<string, string> = {}
+): Promise<{
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  body: string;
+}> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: "127.0.0.1", port, path: rawPath, method: "GET", headers },
+      (res) => {
+        let body = "";
+        res.on("data", (chunk) => {
+          body += chunk;
+        });
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body,
+          });
+        });
+      }
+    );
+    req.on("error", reject);
+    req.end();
+  });
 }
 
 describe("primary-source GEO citation datasets", () => {
@@ -95,16 +195,27 @@ describe("primary-source GEO citation datasets", () => {
       expect(ok.status).toBe(0);
 
       const wpCsv = path.join(tmpData, "whitepapers.csv");
-      fs.writeFileSync(
-        wpCsv,
-        `${fs.readFileSync(wpCsv, "utf8")}extra,drift\n`,
-        "utf8"
-      );
+      const wpCsvOrig = fs.readFileSync(wpCsv, "utf8");
+      fs.writeFileSync(wpCsv, `${wpCsvOrig}extra,drift\n`, "utf8");
       const drift = spawnSync(process.execPath, [tmpScript, "--check"], {
         cwd: tmpDir,
         encoding: "utf8",
       });
       expect(drift.status).not.toBe(0);
+
+      // Restore whitepapers.csv and confirm datapackage.json drift is also rejected
+      fs.writeFileSync(wpCsv, wpCsvOrig, "utf8");
+      const dpPath = path.join(tmpData, "datapackage.json");
+      fs.writeFileSync(
+        dpPath,
+        fs.readFileSync(dpPath, "utf8").replace("CC-BY-4.0", "DRIFTED"),
+        "utf8"
+      );
+      const dpDrift = spawnSync(process.execPath, [tmpScript, "--check"], {
+        cwd: tmpDir,
+        encoding: "utf8",
+      });
+      expect(dpDrift.status).not.toBe(0);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -231,5 +342,218 @@ describe("primary-source GEO citation datasets", () => {
 
     // Confirm negative numeric bitcoin_day is NOT mangled with a leading quote
     expect(csvRows[1]![idxDay]).toBe("-64");
+  });
+
+  it("uses a Node <20.11 fileURLToPath fallback when import.meta.dirname is unavailable", () => {
+    const fallbackDir =
+      (undefined as string | undefined) ??
+      path.dirname(fileURLToPath(import.meta.url));
+    expect(path.resolve(fallbackDir, "../../..")).toBe(REPO_ROOT);
+
+    const selfSrc = fs.readFileSync(fileURLToPath(import.meta.url), "utf8");
+    expect(selfSrc).toContain(
+      "import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url))"
+    );
+    expect(selfSrc).not.toMatch(/path\.resolve\(\s*import\.meta\.dirname\b/);
+  });
+
+  it("rejects unclosed quoted fields, stray mid-field quotes, and post-quote garbage in strict RFC 4180 parseCsv", () => {
+    expect(() => parseCsv('a,"unclosed')).toThrow(/unclosed quoted field/i);
+    expect(() => parseCsv('a,"unclosed\nline2')).toThrow(
+      /unclosed quoted field/i
+    );
+    expect(() => parseCsv('a,"foo""bar')).toThrow(/unclosed quoted field/i);
+    expect(() => parseCsv('a,foo"bar,c\n')).toThrow(/mid-field quote/i);
+    expect(() => parseCsv('foo"bar')).toThrow(/mid-field quote/i);
+    expect(() => parseCsv('a,"foo"bar,c\n')).toThrow(/after closing quote/i);
+    expect(() => parseCsv('"foo" "bar"\n')).toThrow(/after closing quote/i);
+    expect(() => parseCsv("a,b\rc\n")).toThrow(/bare CR/i);
+    expect(() => parseCsv('"a"\rc\n')).toThrow(/stray CR/i);
+  });
+
+  it("parses valid RFC 4180 CSV edge cases cleanly (escaped quotes, embedded newlines, CRLF, empty quoted cells)", () => {
+    expect(parseCsv('a,"hello ""world""","line1\nline2",b\n')).toEqual([
+      ["a", 'hello "world"', "line1\nline2", "b"],
+    ]);
+    expect(parseCsv('k1,"v1,comma"\r\nk2,""\r\n')).toEqual([
+      ["k1", "v1,comma"],
+      ["k2", ""],
+    ]);
+    expect(parseCsv('""')).toEqual([[""]]);
+    expect(parseCsv("")).toEqual([]);
+  });
+
+  it("publishes Frictionless datapackage.json with exact bytes, sha256 hashes, row counts, CC-BY-4.0 license, and verified primary sources", () => {
+    const dpPath = path.join(DATA_DIR, "datapackage.json");
+    const dp = JSON.parse(fs.readFileSync(dpPath, "utf8"));
+
+    expect(dp.profile).toBe("data-package");
+    expect(dp.$schema).toBe(
+      "https://datapackage.org/profiles/2.0/datapackage.json"
+    );
+    expect(dp.license).toBe("CC-BY-4.0");
+    expect(dp.licenses).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "CC-BY-4.0",
+          path: "https://creativecommons.org/licenses/by/4.0/",
+        }),
+      ])
+    );
+
+    const sourcePaths = dp.sources.map((s: { path: string }) => s.path);
+    expect(sourcePaths).toEqual(
+      expect.arrayContaining([
+        "https://satoshi.nakamotoinstitute.org/",
+        "https://bitcoin.org/bitcoin.pdf",
+        "https://bitcoinyears.com/open-data/",
+        "https://bitcoin-takeover.com/satoshi-archive/",
+      ])
+    );
+    for (const s of dp.sources as { path: string }[]) {
+      expect(sanitizeExternalHttpUrl(s.path)).not.toBeNull();
+    }
+
+    const expectedMeta: Record<
+      string,
+      { mediatype: string; row_count: number; format: string }
+    > = {
+      "whitepapers.json": {
+        mediatype: "application/json",
+        row_count: 4,
+        format: "json",
+      },
+      "whitepapers.csv": {
+        mediatype: "text/csv",
+        row_count: 4,
+        format: "csv",
+      },
+      "satoshi-archive-index.json": {
+        mediatype: "application/json",
+        row_count: 582,
+        format: "json",
+      },
+      "satoshi-archive-index.csv": {
+        mediatype: "text/csv",
+        row_count: 582,
+        format: "csv",
+      },
+    };
+
+    expect(dp.resources).toHaveLength(4);
+    expect(dp.resources.map((r: { path: string }) => r.path)).toEqual(
+      Object.keys(expectedMeta)
+    );
+
+    for (const res of dp.resources as Array<{
+      path: string;
+      url: string;
+      format: string;
+      mediatype: string;
+      bytes: number;
+      hash: string;
+      row_count: number;
+      license: string;
+      sources: Array<{ path: string }>;
+      schema?: { fields: Array<{ name: string; type: string }> };
+    }>) {
+      const expected = expectedMeta[res.path]!;
+      const fileBuf = fs.readFileSync(path.join(DATA_DIR, res.path));
+
+      expect(res.format).toBe(expected.format);
+      expect(res.mediatype).toBe(expected.mediatype);
+      expect(res.license).toBe("CC-BY-4.0");
+      expect(res.bytes).toBe(fileBuf.byteLength);
+      expect(res.hash).toBe(`sha256:${sha256(fileBuf)}`);
+      expect(res.row_count).toBe(expected.row_count);
+      expect(res.url).toBe(`https://bhbtc.xyz/data/${res.path}`);
+      expect(sanitizeExternalHttpUrl(res.url)).not.toBeNull();
+      expect(res.sources.length).toBeGreaterThanOrEqual(2);
+
+      if (res.format === "csv") {
+        const parsed = parseCsv(fileBuf.toString("utf8"));
+        expect(parsed.slice(1)).toHaveLength(res.row_count);
+        expect(res.schema?.fields.map((f) => f.name)).toEqual(parsed[0]);
+      } else {
+        const parsedJson = JSON.parse(fileBuf.toString("utf8"));
+        const actualCount = Array.isArray(parsedJson.stages)
+          ? parsedJson.stages.length
+          : parsedJson.entries.length;
+        expect(actualCount).toBe(res.row_count);
+      }
+    }
+  });
+
+  it("serves every /data/*.json and /data/*.csv file with HTTP 200, Access-Control-Allow-Origin: *, and exact Content-Type matching vercel.json", async () => {
+    const publicDir = path.join(REPO_ROOT, "client/public");
+    const dataFiles = fs
+      .readdirSync(DATA_DIR)
+      .filter((f) => f.endsWith(".json") || f.endsWith(".csv"))
+      .sort();
+
+    expect(dataFiles).toEqual(
+      expect.arrayContaining([
+        "datapackage.json",
+        "whitepapers.json",
+        "whitepapers.csv",
+        "satoshi-archive-index.json",
+        "satoshi-archive-index.csv",
+        "satoshi-archive.json",
+        "satoshi-topic-atlas.json",
+        "satoshi-forensics.json",
+        "overflow-warroom.json",
+      ])
+    );
+
+    const app = createApp(publicDir);
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("bad addr");
+
+    try {
+      for (const file of dataFiles) {
+        const res = await rawHttpGet(addr.port, `/data/${file}`, {
+          Origin: "https://example.com",
+        });
+        const expectedCt = file.endsWith(".csv")
+          ? "text/csv; charset=utf-8"
+          : "application/json; charset=utf-8";
+        expect(res.status, `/data/${file} status`).toBe(200);
+        expect(
+          res.headers["access-control-allow-origin"],
+          `/data/${file} CORS`
+        ).toBe("*");
+        expect(
+          String(res.headers["content-type"] || "").toLowerCase(),
+          `/data/${file} Content-Type`
+        ).toBe(expectedCt);
+        expect(res.headers["x-content-type-options"]).toBe("nosniff");
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+
+    const vercelConfig = JSON.parse(
+      fs.readFileSync(path.join(REPO_ROOT, "vercel.json"), "utf8")
+    );
+    const findRule = (source: string) =>
+      vercelConfig.headers.find(
+        (h: { source: string }) => h.source === source
+      )?.headers;
+    expect(findRule("/data/(.*\\.json)")).toEqual(
+      expect.arrayContaining([
+        { key: "Content-Type", value: "application/json; charset=utf-8" },
+        { key: "Access-Control-Allow-Origin", value: "*" },
+      ])
+    );
+    expect(findRule("/data/(.*\\.csv)")).toEqual(
+      expect.arrayContaining([
+        { key: "Content-Type", value: "text/csv; charset=utf-8" },
+        { key: "Access-Control-Allow-Origin", value: "*" },
+      ])
+    );
   });
 });

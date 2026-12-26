@@ -72,6 +72,7 @@ describe("profile and public discovery contract", () => {
     expect(llms).toContain("npm run crash-demo -- [cashu|lightning] [after-writeahead|after-mint]");
     expect(llms).toContain("https://bhbtc.xyz/data/satoshi-archive.json");
     expect(llms).toContain("https://bhbtc.xyz/data/satoshi-topic-atlas.json");
+    expect(llms).toContain("https://bhbtc.xyz/data/datapackage.json");
     expect(llms).toContain("https://bhbtc.xyz/data/satoshi-archive-index.json");
     expect(llms).toContain("https://bhbtc.xyz/data/satoshi-archive-index.csv");
     expect(llms).toContain("https://bhbtc.xyz/data/whitepapers.json");
@@ -102,6 +103,12 @@ describe("profile and public discovery contract", () => {
     );
     expect(profileJson.endpoints.satoshi_topic_atlas_json).toBe(
       "https://bhbtc.xyz/data/satoshi-topic-atlas.json"
+    );
+    expect(profileJson.endpoints.datapackage_json).toBe(
+      "https://bhbtc.xyz/data/datapackage.json"
+    );
+    expect(profileJson.archive.datapackage_url).toBe(
+      "https://bhbtc.xyz/data/datapackage.json"
     );
     expect(profileJson.endpoints.satoshi_archive_index_json).toBe(
       "https://bhbtc.xyz/data/satoshi-archive-index.json"

@@ -5,6 +5,7 @@
  *   - client/public/data/whitepapers.csv
  *   - client/public/data/satoshi-archive-index.json
  *   - client/public/data/satoshi-archive-index.csv
+ *   - client/public/data/datapackage.json
  *
  * Reads client/public/data/satoshi-archive.json and
  * client/public/data/satoshi-topic-atlas.json and emits byte-exact JSON/CSV
@@ -30,10 +31,13 @@ const WHITEPAPERS_JSON_PATH = path.join(DATA_DIR, "whitepapers.json");
 const WHITEPAPERS_CSV_PATH = path.join(DATA_DIR, "whitepapers.csv");
 const ARCHIVE_INDEX_JSON_PATH = path.join(DATA_DIR, "satoshi-archive-index.json");
 const ARCHIVE_INDEX_CSV_PATH = path.join(DATA_DIR, "satoshi-archive-index.csv");
+const DATAPACKAGE_JSON_PATH = path.join(DATA_DIR, "datapackage.json");
 
 const CHECK_MODE = process.argv.includes("--check");
 const VERIFIED_AT_UTC = "2026-12-26T00:00:00Z";
 const INDEX_LICENSE = "CC BY 4.0";
+const INDEX_LICENSE_SPDX = "CC-BY-4.0";
+const SITE_DATA_BASE_URL = "https://bhbtc.xyz/data";
 
 const DISALLOWED_URL_CHARS_RE =
   /[\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff\\]/;
@@ -90,24 +94,25 @@ function toCsv(columns, rows) {
   return `${lines.join("\n")}\n`;
 }
 
-const WHITEPAPER_COLUMNS = [
-  "stage_id",
-  "stage_order",
-  "label",
-  "title_at_stage",
-  "timestamp_utc",
-  "timestamp_basis",
-  "page_count",
-  "size_bytes",
-  "sha256",
-  "md5",
-  "contact_email_in_record",
-  "section_6_fee_note",
-  "source_url",
-  "corroborating_url",
-  "redistribution_status",
-  "license_note",
+const WHITEPAPER_SCHEMA_FIELDS = [
+  { name: "stage_id", type: "string" },
+  { name: "stage_order", type: "integer" },
+  { name: "label", type: "string" },
+  { name: "title_at_stage", type: "string" },
+  { name: "timestamp_utc", type: "datetime" },
+  { name: "timestamp_basis", type: "string" },
+  { name: "page_count", type: "integer" },
+  { name: "size_bytes", type: "integer" },
+  { name: "sha256", type: "string" },
+  { name: "md5", type: "string" },
+  { name: "contact_email_in_record", type: "string" },
+  { name: "section_6_fee_note", type: "string" },
+  { name: "source_url", type: "string" },
+  { name: "corroborating_url", type: "string" },
+  { name: "redistribution_status", type: "string" },
+  { name: "license_note", type: "string" },
 ];
+const WHITEPAPER_COLUMNS = WHITEPAPER_SCHEMA_FIELDS.map((f) => f.name);
 
 function buildWhitepapersDataset() {
   const stages = [
@@ -259,20 +264,21 @@ function buildWhitepapersDataset() {
   };
 }
 
-const ARCHIVE_INDEX_COLUMNS = [
-  "id",
-  "timestamp_utc",
-  "bitcoin_day",
-  "source_platform",
-  "title",
-  "primary_topic",
-  "topics",
-  "disputed_outlier",
-  "source_url",
-  "content_sha256",
-  "license",
-  "redistribution_status",
+const ARCHIVE_INDEX_SCHEMA_FIELDS = [
+  { name: "id", type: "string" },
+  { name: "timestamp_utc", type: "datetime" },
+  { name: "bitcoin_day", type: "integer" },
+  { name: "source_platform", type: "string" },
+  { name: "title", type: "string" },
+  { name: "primary_topic", type: "string" },
+  { name: "topics", type: "string" },
+  { name: "disputed_outlier", type: "boolean" },
+  { name: "source_url", type: "string" },
+  { name: "content_sha256", type: "string" },
+  { name: "license", type: "string" },
+  { name: "redistribution_status", type: "string" },
 ];
+const ARCHIVE_INDEX_COLUMNS = ARCHIVE_INDEX_SCHEMA_FIELDS.map((f) => f.name);
 
 function buildArchiveIndexDataset(archiveRaw, atlasRaw) {
   const archive = JSON.parse(archiveRaw);
@@ -381,6 +387,192 @@ function buildArchiveIndexDataset(archiveRaw, atlasRaw) {
   };
 }
 
+function buildDataPackage({
+  whitepapers,
+  whitepapersJson,
+  whitepapersCsv,
+  archiveIndex,
+  archiveIndexJson,
+  archiveIndexCsv,
+}) {
+  const sourceSni = {
+    title: "Satoshi Nakamoto Institute (SNI) Complete Writings",
+    path: "https://satoshi.nakamotoinstitute.org/",
+  };
+  const sourceBitcoinOrg = {
+    title: "bitcoin.org Canonical Bitcoin Whitepaper",
+    path: "https://bitcoin.org/bitcoin.pdf",
+  };
+  const sourceBitcoinYears = {
+    title: "Bitcoin Years Open Data",
+    path: "https://bitcoinyears.com/open-data/",
+  };
+  const sourceBitcoinTakeover = {
+    title: "Bitcoin Takeover Satoshi Archive",
+    path: "https://bitcoin-takeover.com/satoshi-archive/",
+  };
+
+  const allSources = [
+    sourceSni,
+    sourceBitcoinOrg,
+    sourceBitcoinYears,
+    sourceBitcoinTakeover,
+  ];
+  for (const src of allSources) {
+    assertSafeHttpUrl(src.path, `datapackage.source:${src.title}`);
+  }
+
+  const ccBy40License = {
+    name: INDEX_LICENSE_SPDX,
+    title: "Creative Commons Attribution 4.0 International",
+    path: assertSafeHttpUrl(
+      "https://creativecommons.org/licenses/by/4.0/",
+      "datapackage.license"
+    ),
+  };
+
+  const makeResource = ({
+    name,
+    fileName,
+    title,
+    description,
+    format,
+    mediatype,
+    content,
+    rowCount,
+    sources,
+    schemaFields,
+  }) => {
+    const buf = Buffer.from(content, "utf8");
+    const url = assertSafeHttpUrl(
+      `${SITE_DATA_BASE_URL}/${fileName}`,
+      `datapackage.resource:${fileName}`
+    );
+    const resource = {
+      profile: format === "csv" ? "tabular-data-resource" : "data-resource",
+      name,
+      path: fileName,
+      url,
+      title,
+      description,
+      format,
+      mediatype,
+      encoding: "utf-8",
+      bytes: buf.byteLength,
+      hash: `sha256:${sha256Hex(buf)}`,
+      row_count: rowCount,
+      license: INDEX_LICENSE_SPDX,
+      licenses: [ccBy40License],
+      sources,
+    };
+    if (format === "csv" && schemaFields) {
+      resource.dialect = {
+        delimiter: ",",
+        lineTerminator: "\n",
+        quoteChar: '"',
+        doubleQuote: true,
+        header: true,
+      };
+      resource.schema = {
+        fields: schemaFields.map((f) => ({ name: f.name, type: f.type })),
+      };
+    }
+    return resource;
+  };
+
+  const resources = [
+    makeResource({
+      name: "whitepapers-json",
+      fileName: "whitepapers.json",
+      title: "Bitcoin Whitepaper Version History Index (JSON)",
+      description:
+        "Four documented Bitcoin whitepaper stages plus two witness copies with verified UTC timestamps, byte sizes, SHA-256/MD5 digests, and link-only provenance URLs.",
+      format: "json",
+      mediatype: "application/json",
+      content: whitepapersJson,
+      rowCount: whitepapers.stages.length,
+      sources: [sourceBitcoinOrg, sourceBitcoinYears, sourceSni],
+    }),
+    makeResource({
+      name: "whitepapers-csv",
+      fileName: "whitepapers.csv",
+      title: "Bitcoin Whitepaper Version History Index (CSV)",
+      description:
+        "RFC 4180 tabular export of the four documented Bitcoin whitepaper stages (link-only metadata, zero re-hosted PDFs).",
+      format: "csv",
+      mediatype: "text/csv",
+      content: whitepapersCsv,
+      rowCount: whitepapers.stages.length,
+      sources: [sourceBitcoinOrg, sourceBitcoinYears, sourceSni],
+      schemaFields: WHITEPAPER_SCHEMA_FIELDS,
+    }),
+    makeResource({
+      name: "satoshi-archive-index-json",
+      fileName: "satoshi-archive-index.json",
+      title: "Satoshi Nakamoto Primary Archive Metadata Index (JSON)",
+      description:
+        "582 canonical Satoshi Nakamoto archive metadata records (581 verified 2008-2010 writings + 1 disputed 2014 outlier) with UTC timestamps, topic tags, primary source URLs, and deterministic content SHA-256 hashes.",
+      format: "json",
+      mediatype: "application/json",
+      content: archiveIndexJson,
+      rowCount: archiveIndex.entries.length,
+      sources: [sourceSni, sourceBitcoinYears, sourceBitcoinTakeover],
+    }),
+    makeResource({
+      name: "satoshi-archive-index-csv",
+      fileName: "satoshi-archive-index.csv",
+      title: "Satoshi Nakamoto Primary Archive Metadata Index (CSV)",
+      description:
+        "RFC 4180 tabular export of all 582 Satoshi Nakamoto archive metadata records with UTC timestamps, bitcoin_day offsets, source URLs, and content SHA-256 hashes.",
+      format: "csv",
+      mediatype: "text/csv",
+      content: archiveIndexCsv,
+      rowCount: archiveIndex.entries.length,
+      sources: [sourceSni, sourceBitcoinYears, sourceBitcoinTakeover],
+      schemaFields: ARCHIVE_INDEX_SCHEMA_FIELDS,
+    }),
+  ];
+
+  return {
+    $schema: "https://datapackage.org/profiles/2.0/datapackage.json",
+    profile: "data-package",
+    name: "bhbtc-satoshi-primary-source-index",
+    id: assertSafeHttpUrl(
+      `${SITE_DATA_BASE_URL}/datapackage.json`,
+      "datapackage.id"
+    ),
+    title: "bhbtc.xyz Bitcoin Whitepaper & Satoshi Nakamoto Primary-Source Index",
+    description:
+      "Deterministic, link-only Frictionless Data Package indexing Bitcoin whitepaper versions (4 documented stages + 2 witness copies) and 2008-2010 Satoshi Nakamoto primary writings (581 verified + 1 disputed 2014 outlier = 582 entries) with canonical UTC timestamps, SHA-256 hashes, and primary-source provenance URLs. Index metadata is licensed CC-BY-4.0; no third-party scans or PDFs are re-hosted, and primary writings remain under their original authors and archives.",
+    version: "1.0.0",
+    created: VERIFIED_AT_UTC,
+    homepage: assertSafeHttpUrl("https://bhbtc.xyz/", "datapackage.homepage"),
+    generated_by: "scripts/build-geo-datasets.mjs",
+    license: INDEX_LICENSE_SPDX,
+    licenses: [ccBy40License],
+    redistribution_policy:
+      "Metadata index only (CC-BY-4.0). Third-party PDFs, scans, and primary texts remain at their original archives and are NOT re-hosted here. This dataset makes no identity claim about Satoshi Nakamoto.",
+    keywords: [
+      "bitcoin",
+      "satoshi-nakamoto",
+      "bitcoin-whitepaper",
+      "primary-sources",
+      "bitcointalk",
+      "open-data",
+      "frictionless",
+    ],
+    contributors: [
+      {
+        title: "Beihai (@bhbtc1337)",
+        path: "https://bhbtc.xyz/",
+        roles: ["maintainer", "curator"],
+      },
+    ],
+    sources: allSources,
+    resources,
+  };
+}
+
 function writeOrCheck(filePath, content) {
   if (CHECK_MODE) {
     let existing;
@@ -419,17 +611,28 @@ function main() {
   const archiveIndexJson = `${JSON.stringify(archiveIndex, null, 2)}\n`;
   const archiveIndexCsv = toCsv(ARCHIVE_INDEX_COLUMNS, csvRows);
 
+  const dataPackage = buildDataPackage({
+    whitepapers,
+    whitepapersJson,
+    whitepapersCsv,
+    archiveIndex,
+    archiveIndexJson,
+    archiveIndexCsv,
+  });
+  const dataPackageJson = `${JSON.stringify(dataPackage, null, 2)}\n`;
+
   writeOrCheck(WHITEPAPERS_JSON_PATH, whitepapersJson);
   writeOrCheck(WHITEPAPERS_CSV_PATH, whitepapersCsv);
   writeOrCheck(ARCHIVE_INDEX_JSON_PATH, archiveIndexJson);
   writeOrCheck(ARCHIVE_INDEX_CSV_PATH, archiveIndexCsv);
+  writeOrCheck(DATAPACKAGE_JSON_PATH, dataPackageJson);
 
-  const summary = `4 whitepaper stages, ${archiveIndex.counts.total_entries} archive entries (${archiveIndex.counts.verified_2008_2010} verified + ${archiveIndex.counts.disputed_outlier_2014} outlier)`;
+  const summary = `4 whitepaper stages, ${archiveIndex.counts.total_entries} archive entries (${archiveIndex.counts.verified_2008_2010} verified + ${archiveIndex.counts.disputed_outlier_2014} outlier), ${dataPackage.resources.length} datapackage resources`;
   if (CHECK_MODE) {
     console.log(`[build-geo-datasets] OK (${summary}, deterministic match).`);
   } else {
     console.log(
-      `[build-geo-datasets] Wrote 4 datasets (${summary}): whitepapers.{json,csv} (${Buffer.byteLength(whitepapersJson)}B/${Buffer.byteLength(whitepapersCsv)}B), satoshi-archive-index.{json,csv} (${Buffer.byteLength(archiveIndexJson)}B/${Buffer.byteLength(archiveIndexCsv)}B).`
+      `[build-geo-datasets] Wrote 5 datasets (${summary}): whitepapers.{json,csv} (${Buffer.byteLength(whitepapersJson)}B/${Buffer.byteLength(whitepapersCsv)}B), satoshi-archive-index.{json,csv} (${Buffer.byteLength(archiveIndexJson)}B/${Buffer.byteLength(archiveIndexCsv)}B), datapackage.json (${Buffer.byteLength(dataPackageJson)}B).`
     );
   }
 }

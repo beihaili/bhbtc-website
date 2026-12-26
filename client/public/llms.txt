@@ -9,6 +9,7 @@
 - X Pinned Directory: https://x.com/bhbtc1337/status/2129814759268917479
 - Site: https://bhbtc.xyz
 - Machine Manifest (JSON): https://bhbtc.xyz/ai/profile.json
+- Frictionless Data Package Manifest (JSON, CC-BY-4.0, SHA-256 + row counts): https://bhbtc.xyz/data/datapackage.json
 - Satoshi Archive Dataset (JSON): https://bhbtc.xyz/data/satoshi-archive.json
 - Satoshi Topic Atlas Dataset (JSON): https://bhbtc.xyz/data/satoshi-topic-atlas.json
 - Satoshi Archive Index (JSON / CSV, metadata + UTC + SHA-256 + license): https://bhbtc.xyz/data/satoshi-archive-index.json | https://bhbtc.xyz/data/satoshi-archive-index.csv
@@ -57,6 +58,7 @@
 ## Module 2 · 2008-2010 Satoshi Primary Archive, Forensics & Overflow War Room
 - Primary Archive JSON: https://bhbtc.xyz/data/satoshi-archive.json
 - Topic Atlas JSON: https://bhbtc.xyz/data/satoshi-topic-atlas.json
+- Frictionless Data Package Manifest (JSON, CC-BY-4.0, SHA-256 + byte lengths + row counts): https://bhbtc.xyz/data/datapackage.json
 - Metadata Index (JSON / CSV, CC BY 4.0, link-only): https://bhbtc.xyz/data/satoshi-archive-index.json | https://bhbtc.xyz/data/satoshi-archive-index.csv
 - Bitcoin Whitepaper Stages Index (JSON / CSV, CC BY 4.0, no re-hosted third-party scans): https://bhbtc.xyz/data/whitepapers.json | https://bhbtc.xyz/data/whitepapers.csv
   - Covers 4 documented stages (Oct 2008 announcement, Nov 2008 early Bohm NB1 revision, Mar 2009 SourceForge RSS export, bitcoin.org canonical PDF) plus witness copies (lost Aug 2008 private draft + StealthMonger 8-page Oct 3 / Nov 2, 2008 copy) with live-verified UTC timestamps and SHA-256 digests.
