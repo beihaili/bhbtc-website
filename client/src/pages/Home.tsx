@@ -3,9 +3,11 @@ import { AgentModeView } from "@/components/workstation/AgentModeView";
 import { ChronicleAndAssets } from "@/components/workstation/ChronicleAndAssets";
 import { CommandPalette } from "@/components/workstation/CommandPalette";
 import { HeroSection } from "@/components/workstation/HeroSection";
+import { MythBusterScorecard } from "@/components/workstation/MythBusterScorecard";
 import { OverflowWarRoomSection } from "@/components/workstation/OverflowWarRoomSection";
 import { SatoshiArchiveSection } from "@/components/workstation/SatoshiArchiveSection";
 import { SatoshiForensicsLab } from "@/components/workstation/SatoshiForensicsLab";
+import { SatoshiTopicAtlas } from "@/components/workstation/SatoshiTopicAtlas";
 import { Sats4TokensWorkbench } from "@/components/workstation/Sats4TokensWorkbench";
 import { TopBar } from "@/components/workstation/TopBar";
 import { useWorkstation } from "@/contexts/WorkstationContext";
@@ -27,6 +29,8 @@ export default function Home() {
           <HeroSection />
           <Sats4TokensWorkbench lang={lang} />
           <SatoshiArchiveSection lang={lang} />
+          <SatoshiTopicAtlas lang={lang} />
+          <MythBusterScorecard lang={lang} />
           <SatoshiForensicsLab lang={lang} />
           <OverflowWarRoomSection lang={lang} />
           <ChronicleAndAssets lang={lang} />
