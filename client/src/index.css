@@ -52,8 +52,8 @@ Design System: Stripe Press x Paradigm x Mempool.space
 
 /* Light mode (secondary reading pages when toggled) */
 :root {
-  --primary: #d97706;
-  --primary-foreground: #0f141c;
+  --primary: #b45309;
+  --primary-foreground: #ffffff;
   --accent: #eef2f6;
   --accent-foreground: #0f141c;
   --background: #f8fafc;
@@ -126,7 +126,7 @@ Design System: Stripe Press x Paradigm x Mempool.space
 @layer base {
   html {
     scroll-behavior: smooth;
-    background-color: #0f141c;
+    background-color: var(--background);
   }
 
   * {
@@ -194,6 +194,16 @@ Design System: Stripe Press x Paradigm x Mempool.space
   }
 
   .workstation-dot-grid {
+    background-color: #f8fafc;
+    background-image: radial-gradient(
+      rgba(15, 20, 28, 0.1) 1px,
+      transparent 1px
+    );
+    background-size: 24px 24px;
+  }
+
+  .dark .workstation-dot-grid,
+  .workstation-shell .workstation-dot-grid {
     background-color: #0f141c;
     background-image: radial-gradient(
       rgba(148, 163, 184, 0.14) 1px,
@@ -319,7 +329,7 @@ Design System: Stripe Press x Paradigm x Mempool.space
   --tw-prose-body: #1e293b;
   --tw-prose-headings: #0f141c;
   --tw-prose-lead: #475569;
-  --tw-prose-links: #d97706;
+  --tw-prose-links: #b45309;
   --tw-prose-bold: #0f141c;
   --tw-prose-counters: #475569;
   --tw-prose-bullets: #64748b;

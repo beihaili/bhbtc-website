@@ -219,6 +219,105 @@ export const HOT_TOPIC_PRESETS: readonly HotTopicPreset[] = [
 let cachedDataset: ArchiveDataset | null = null;
 let inflightPromise: Promise<ArchiveDataset> | null = null;
 
+const SAFE_ARCHIVE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
+const DISALLOWED_ARCHIVE_IDS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+const ARCHIVE_CTRL_INVIS_TEST_RE =
+  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
+const ARCHIVE_CTRL_INVIS_GLOBAL_RE =
+  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+const MAX_ARCHIVE_QUERY_LEN = 200;
+const MAX_ARCHIVE_QUERY_TERMS = 32;
+const DEFAULT_SITE_ORIGIN = "https://bhbtc.xyz";
+
+function sanitizeArchiveId(rawId: string | null | undefined): string | null {
+  if (typeof rawId !== "string") return null;
+  const trimmed = rawId.trim();
+  if (
+    !trimmed ||
+    DISALLOWED_ARCHIVE_IDS.has(trimmed) ||
+    !SAFE_ARCHIVE_ID_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+function sanitizeArchiveQuery(rawQuery: string | null | undefined): string | null {
+  if (typeof rawQuery !== "string") return null;
+  const cleaned = rawQuery
+    .replace(ARCHIVE_CTRL_INVIS_GLOBAL_RE, "")
+    .trim()
+    .slice(0, MAX_ARCHIVE_QUERY_LEN);
+  return cleaned || null;
+}
+
+function sanitizeHttpOrigin(rawOrigin: string, fallback = DEFAULT_SITE_ORIGIN): string {
+  if (typeof rawOrigin !== "string") return fallback;
+  if (ARCHIVE_CTRL_INVIS_TEST_RE.test(rawOrigin) || rawOrigin.includes("\\")) {
+    return fallback;
+  }
+  const trimmed = rawOrigin.trim();
+  if (!trimmed) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return fallback;
+    }
+    return parsed.origin;
+  } catch {
+    return fallback;
+  }
+}
+
+function sanitizeHttpBaseUrl(rawBaseUrl: string, fallback = `${DEFAULT_SITE_ORIGIN}/`): string {
+  if (typeof rawBaseUrl !== "string") return fallback;
+  if (ARCHIVE_CTRL_INVIS_TEST_RE.test(rawBaseUrl) || rawBaseUrl.includes("\\")) {
+    return fallback;
+  }
+  const trimmed = rawBaseUrl.split("#")[0]?.trim() ?? "";
+  if (!trimmed) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return fallback;
+    }
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return fallback;
+  }
+}
+
+function matchesSourceDomain(rawUrl: string, domain: string): boolean {
+  if (typeof rawUrl !== "string") return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    return host === domain || host.endsWith(`.${domain}`);
+  } catch {
+    return false;
+  }
+}
+
 export async function loadSatoshiArchive(
   fetcher: typeof fetch = fetch
 ): Promise<ArchiveDataset> {
@@ -230,9 +329,18 @@ export async function loadSatoshiArchive(
       if (!res.ok) {
         throw new Error(`Failed to load Satoshi archive (${res.status})`);
       }
-      const data = (await res.json()) as ArchiveDataset;
-      cachedDataset = data;
-      return data;
+      const data = (await res.json()) as unknown;
+      if (
+        !data ||
+        typeof data !== "object" ||
+        Array.isArray(data) ||
+        !Array.isArray((data as ArchiveDataset).items)
+      ) {
+        throw new Error("Invalid Satoshi archive payload schema");
+      }
+      const dataset = data as ArchiveDataset;
+      cachedDataset = dataset;
+      return dataset;
     })
     .catch((err) => {
       inflightPromise = null;
@@ -267,44 +375,87 @@ const ABBREVIATIONS = new Set([
   "st.",
 ]);
 
+const ABBR_SINGLE_LETTER_RE = /^[A-Z]\.$/;
+const ABBR_HTTP_RE = /^https?:\/\//i;
+const LEADING_QUOTE_RE = /^["'(\[“]+/;
+const NORMALIZE_CRLF_RE = /\r\n?/g;
+const PARAGRAPH_SPLIT_RE = /\n{2,}/;
+const QUOTE_PREFIX_RE = /^>+\s?/;
+const QUOTE_HEADER_BRACKET_RE = /^\[Quote from:.*\]$/i;
+const QUOTE_HEADER_WROTE_RE = /^.+ wrote:$/i;
+const EDGE_BRACKETS_RE = /^\[|\]$/g;
+const MULTI_WS_RE = /\s+/g;
+
+function isClosingPunctCode(code: number): boolean {
+  return (
+    code === 34 || // "
+    code === 39 || // '
+    code === 41 || // )
+    code === 93 || // ]
+    code === 0x201d // ”
+  );
+}
+
+function isWhitespaceCode(code: number): boolean {
+  return (
+    code === 32 ||
+    code === 9 ||
+    code === 10 ||
+    code === 13 ||
+    code === 12 ||
+    code === 11 ||
+    code === 0xa0 ||
+    code === 0x3000 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0xfeff
+  );
+}
+
 function splitParagraphSentences(paragraph: string): string[] {
   const trimmed = paragraph.trim();
   if (!trimmed) return [];
 
+  const len = trimmed.length;
   const sentences: string[] = [];
   let start = 0;
 
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const ch = trimmed[i];
-    if (ch !== "." && ch !== "?" && ch !== "!") continue;
+  for (let i = 0; i < len; i += 1) {
+    const ch = trimmed.charCodeAt(i);
+    if (ch !== 46 && ch !== 63 && ch !== 33) continue; // . ? !
 
     let end = i + 1;
-    while (end < trimmed.length && /["')\]”]/.test(trimmed[end])) {
+    while (end < len && isClosingPunctCode(trimmed.charCodeAt(end))) {
       end += 1;
     }
 
-    if (end < trimmed.length && !/\s/.test(trimmed[end])) {
+    if (end < len && !isWhitespaceCode(trimmed.charCodeAt(end))) {
       continue;
     }
 
-    if (ch === "." && (trimmed[i - 1] === "." || trimmed[i + 1] === ".")) {
+    if (
+      ch === 46 &&
+      ((i > 0 && trimmed.charCodeAt(i - 1) === 46) ||
+        (i + 1 < len && trimmed.charCodeAt(i + 1) === 46))
+    ) {
       continue;
     }
 
-    const beforePunct = trimmed.slice(start, i + 1);
-    const lastTokenMatch = beforePunct.match(/(\S+)$/);
-    const rawLastToken = lastTokenMatch ? lastTokenMatch[1] : "";
-    const lastToken = rawLastToken.replace(/^["'(\[“]+/, "");
-    const lowerToken = lastToken.toLowerCase();
-
-    if (ch === ".") {
-      if (ABBREVIATIONS.has(lowerToken)) continue;
-      if (/^[A-Z]\.$/.test(lastToken)) continue;
-      if (/^https?:\/\//i.test(lastToken)) continue;
+    if (ch === 46) {
+      let tokStart = i;
+      while (tokStart > start && !isWhitespaceCode(trimmed.charCodeAt(tokStart - 1))) {
+        tokStart -= 1;
+      }
+      const rawLastToken = trimmed.slice(tokStart, i + 1);
+      const lastToken = rawLastToken.replace(LEADING_QUOTE_RE, "");
+      if (ABBREVIATIONS.has(lastToken.toLowerCase())) continue;
+      if (ABBR_SINGLE_LETTER_RE.test(lastToken)) continue;
+      if (ABBR_HTTP_RE.test(lastToken)) continue;
     }
 
     let nextIdx = end;
-    while (nextIdx < trimmed.length && /\s/.test(trimmed[nextIdx])) {
+    while (nextIdx < len && isWhitespaceCode(trimmed.charCodeAt(nextIdx))) {
       nextIdx += 1;
     }
 
@@ -316,7 +467,7 @@ function splitParagraphSentences(paragraph: string): string[] {
     i = nextIdx - 1;
   }
 
-  if (start < trimmed.length) {
+  if (start < len) {
     const rest = trimmed.slice(start).trim();
     if (rest) sentences.push(rest);
   }
@@ -327,90 +478,103 @@ function splitParagraphSentences(paragraph: string): string[] {
 export function splitPostIntoSentences(text: string): ArchiveSentence[] {
   if (!text) return [];
 
-  const paragraphs = text
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  const normalized = text.includes("\r") ? text.replace(NORMALIZE_CRLF_RE, "\n") : text;
+  const rawParagraphs = normalized.split(PARAGRAPH_SPLIT_RE);
 
   const result: ArchiveSentence[] = [];
   let globalIndex = 0;
+  let paragraphIndex = 0;
 
-  paragraphs.forEach((rawParagraph, paragraphIndex) => {
-    const lines = rawParagraph
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean);
-    const allQuoted = lines.length > 0 && lines.every((l) => l.startsWith(">"));
+  for (let pIdx = 0; pIdx < rawParagraphs.length; pIdx += 1) {
+    const rawParagraph = rawParagraphs[pIdx].trim();
+    if (!rawParagraph) continue;
+    const curParagraphIndex = paragraphIndex++;
+
+    const rawLines = rawParagraph.split("\n");
+    const lines: string[] = [];
+    let allQuoted = true;
+    for (let li = 0; li < rawLines.length; li += 1) {
+      const l = rawLines[li].trim();
+      if (!l) continue;
+      lines.push(l);
+      if (l.charCodeAt(0) !== 62) allQuoted = false; // '>'
+    }
+    if (lines.length === 0) continue;
 
     if (allQuoted) {
-      const stripped = lines
-        .map((l) => l.replace(/^>+\s?/, "").trim())
-        .filter(Boolean)
-        .join(" ");
-
-      if (!stripped) return;
+      const strippedParts: string[] = [];
+      for (let li = 0; li < lines.length; li += 1) {
+        const s = lines[li].replace(QUOTE_PREFIX_RE, "").trim();
+        if (s) strippedParts.push(s);
+      }
+      const stripped = strippedParts.join(" ");
+      if (!stripped) continue;
 
       const isHeader =
-        /^\[Quote from:.*\]$/i.test(stripped) || /^.+ wrote:$/i.test(stripped);
+        QUOTE_HEADER_BRACKET_RE.test(stripped) || QUOTE_HEADER_WROTE_RE.test(stripped);
 
       if (isHeader) {
         result.push({
           index: globalIndex++,
-          text: stripped.replace(/^\[|\]$/g, ""),
+          text: stripped.replace(EDGE_BRACKETS_RE, ""),
           isQuote: true,
           isQuoteHeader: true,
-          paragraphIndex,
+          paragraphIndex: curParagraphIndex,
         });
-        return;
+        continue;
       }
 
-      for (const sentence of splitParagraphSentences(stripped)) {
+      const sents = splitParagraphSentences(stripped);
+      for (let si = 0; si < sents.length; si += 1) {
         result.push({
           index: globalIndex++,
-          text: sentence,
+          text: sents[si],
           isQuote: true,
           isQuoteHeader: false,
-          paragraphIndex,
+          paragraphIndex: curParagraphIndex,
         });
       }
-      return;
+      continue;
     }
 
-    const joined = lines
-      .filter((l) => !l.startsWith(">"))
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
+    const nonQuoteLines: string[] = [];
+    for (let li = 0; li < lines.length; li += 1) {
+      if (lines[li].charCodeAt(0) !== 62) nonQuoteLines.push(lines[li]);
+    }
+    const joined = nonQuoteLines.join(" ").replace(MULTI_WS_RE, " ").trim();
 
     if (!joined) {
-      const fallbackQuote = lines
-        .map((l) => l.replace(/^>+\s?/, "").trim())
-        .join(" ")
-        .trim();
+      const fallbackParts: string[] = [];
+      for (let li = 0; li < lines.length; li += 1) {
+        fallbackParts.push(lines[li].replace(QUOTE_PREFIX_RE, "").trim());
+      }
+      const fallbackQuote = fallbackParts.join(" ").trim();
       if (fallbackQuote) {
-        for (const sentence of splitParagraphSentences(fallbackQuote)) {
+        const sents = splitParagraphSentences(fallbackQuote);
+        for (let si = 0; si < sents.length; si += 1) {
           result.push({
             index: globalIndex++,
-            text: sentence,
+            text: sents[si],
             isQuote: true,
             isQuoteHeader: false,
-            paragraphIndex,
+            paragraphIndex: curParagraphIndex,
           });
         }
       }
-      return;
+      continue;
     }
 
-    for (const sentence of splitParagraphSentences(joined)) {
+    const sents = splitParagraphSentences(joined);
+    for (let si = 0; si < sents.length; si += 1) {
       result.push({
         index: globalIndex++,
-        text: sentence,
+        text: sents[si],
         isQuote: false,
         isQuoteHeader: false,
-        paragraphIndex,
+        paragraphIndex: curParagraphIndex,
       });
     }
-  });
+  }
 
   return result;
 }
@@ -442,14 +606,18 @@ export function extractPrimaryAuthorExcerpt(
   entry: ArchiveEntry,
   maxChars = 220
 ): string {
+  const safeMaxChars =
+    typeof maxChars === "number" && Number.isFinite(maxChars) && maxChars > 0
+      ? Math.floor(maxChars)
+      : 220;
   const sentences = splitPostIntoSentences(entry.text);
   const picked = pickDefaultHighlightIndices(sentences);
   const joined =
     picked.length > 0
       ? picked.map((i) => sentences[i].text).join(" ")
       : entry.text.replace(/^>\s*/gm, "").replace(/\s+/g, " ").trim();
-  if (joined.length <= maxChars) return joined;
-  return `${joined.slice(0, maxChars).replace(/\s+\S*$/, "").trim()}…`;
+  if (joined.length <= safeMaxChars) return joined;
+  return `${joined.slice(0, safeMaxChars).replace(/\s+\S*$/, "").trim()}…`;
 }
 
 export function formatBitcoinDayLabel(entry: ArchiveEntry): string {
@@ -482,13 +650,13 @@ export function getSourceShortLabel(entry: ArchiveEntry): string {
     return "p2pfoundation.ning.com · Bitcoin Thread";
   }
 
-  if (entry.sourceUrl.includes("metzdowd.com")) {
+  if (matchesSourceDomain(entry.sourceUrl, "metzdowd.com")) {
     return "metzdowd.com · Cryptography Mailing List";
   }
-  if (entry.sourceUrl.includes("sourceforge.net")) {
+  if (matchesSourceDomain(entry.sourceUrl, "sourceforge.net")) {
     return "sourceforge.net · bitcoin-list";
   }
-  if (entry.sourceUrl.includes("diyhpl.us")) {
+  if (matchesSourceDomain(entry.sourceUrl, "diyhpl.us")) {
     return "p2p-research · Mailing List Archive";
   }
   return "Cypherpunks Mailing List";
@@ -506,65 +674,200 @@ export interface ArchiveFilterOptions {
   tag: ArchiveTag | null;
 }
 
+interface ArchiveSearchCacheEntry {
+  idRef: string | undefined;
+  authorRef: string | undefined;
+  platformRef: string | undefined;
+  titleRef: string | undefined;
+  tsUtcRef: string | undefined;
+  tsBjRef: string | undefined;
+  textRef: string | undefined;
+  tagsRef: ArchiveTag[] | undefined;
+  tagsSnap: readonly ArchiveTag[];
+  idLower: string;
+  titleLower: string;
+  searchable: string;
+  bgLo: number;
+  bgHi: number;
+  tsIso: boolean;
+}
+
+const ARCHIVE_SEARCH_CACHE = new WeakMap<ArchiveEntry, ArchiveSearchCacheEntry>();
+const FIXED_ISO_UTC_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+
+function computeBigramMask(s: string): [number, number] {
+  let lo = 0;
+  let hi = 0;
+  const len = s.length;
+  for (let i = 0; i + 1 < len; i += 1) {
+    const c1 = s.charCodeAt(i);
+    const c2 = s.charCodeAt(i + 1);
+    const bit = ((c1 * 31 + c2) & 63);
+    if (bit < 32) {
+      lo |= 1 << bit;
+    } else {
+      hi |= 1 << (bit - 32);
+    }
+  }
+  return [lo, hi];
+}
+
+function getArchiveSearchEntry(item: ArchiveEntry): ArchiveSearchCacheEntry {
+  const tagsArr = Array.isArray(item.tags) ? item.tags : undefined;
+  const tagsLen = tagsArr ? tagsArr.length : 0;
+  const cached = ARCHIVE_SEARCH_CACHE.get(item);
+  if (
+    cached &&
+    cached.idRef === item.id &&
+    cached.authorRef === item.author &&
+    cached.platformRef === item.sourcePlatform &&
+    cached.titleRef === item.threadTitle &&
+    cached.tsUtcRef === item.timestampUtc &&
+    cached.tsBjRef === item.timestampBeijing &&
+    cached.textRef === item.text &&
+    cached.tagsRef === tagsArr &&
+    cached.tagsSnap.length === tagsLen
+  ) {
+    let sameTags = true;
+    for (let k = 0; k < tagsLen; k += 1) {
+      if (cached.tagsSnap[k] !== tagsArr![k]) {
+        sameTags = false;
+        break;
+      }
+    }
+    if (sameTags) return cached;
+  }
+  const idLower = (item.id ?? "").toLowerCase();
+  const titleLower = (item.threadTitle ?? "").toLowerCase();
+  const searchable = `${idLower} ${(item.author ?? "").toLowerCase()} ${(item.sourcePlatform ?? "").toLowerCase()} ${titleLower} ${(item.timestampUtc ?? "").toLowerCase()} ${(item.timestampBeijing ?? "").toLowerCase()} ${tagsArr ? tagsArr.join(" ").toLowerCase() : ""} ${(item.text ?? "").toLowerCase()}`;
+  const [bgLo, bgHi] = computeBigramMask(searchable);
+  const entry: ArchiveSearchCacheEntry = {
+    idRef: item.id,
+    authorRef: item.author,
+    platformRef: item.sourcePlatform,
+    titleRef: item.threadTitle,
+    tsUtcRef: item.timestampUtc,
+    tsBjRef: item.timestampBeijing,
+    textRef: item.text,
+    tagsRef: tagsArr,
+    tagsSnap: tagsArr ? tagsArr.slice() : [],
+    idLower,
+    titleLower,
+    searchable,
+    bgLo,
+    bgHi,
+    tsIso: FIXED_ISO_UTC_TS_RE.test(item.timestampUtc ?? ""),
+  };
+  ARCHIVE_SEARCH_CACHE.set(item, entry);
+  return entry;
+}
+
 export function filterArchiveItems(
   items: ArchiveEntry[],
   options: ArchiveFilterOptions
 ): ArchiveEntry[] {
-  const normalizedQuery = options.query.trim().toLowerCase();
+  const normalizedQuery = (
+    sanitizeArchiveQuery(options.query) ?? ""
+  ).toLowerCase();
   const terms = normalizedQuery
-    ? normalizedQuery.split(/\s+/).filter(Boolean)
+    ? Array.from(new Set(normalizedQuery.split(/\s+/).filter(Boolean))).slice(
+        0,
+        MAX_ARCHIVE_QUERY_TERMS
+      )
     : [];
 
-  const filtered = items.filter((item) => {
-    if (options.filter === "satoshi") {
-      if (!(item.isSatoshi && item.source === "bitcointalk")) return false;
-    } else if (options.filter === "email") {
-      if (item.source !== "email") return false;
-    } else if (options.filter === "debates") {
-      if (!item.isKeyDebate) return false;
-    } else if (options.filter === "duels") {
-      if (!item.duelPartnerId) return false;
+  const filter = options.filter;
+  const tag = options.tag;
+  const hasTerms = terms.length > 0;
+  let qLo = 0;
+  let qHi = 0;
+  if (hasTerms) {
+    for (let ti = 0; ti < terms.length; ti += 1) {
+      const [tLo, tHi] = computeBigramMask(terms[ti]);
+      qLo |= tLo;
+      qHi |= tHi;
+    }
+  }
+  const decorated: Array<{
+    item: ArchiveEntry;
+    exact: number;
+    titleHit: number;
+    ts: string;
+    tsIso: boolean;
+  }> = [];
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    if (filter === "satoshi") {
+      if (!(item.isSatoshi && item.source === "bitcointalk")) continue;
+    } else if (filter === "email") {
+      if (item.source !== "email") continue;
+    } else if (filter === "debates") {
+      if (!item.isKeyDebate) continue;
+    } else if (filter === "duels") {
+      if (!item.duelPartnerId) continue;
     }
 
-    if (options.tag && !item.tags.includes(options.tag)) {
-      return false;
+    if (tag) {
+      const itemTags = Array.isArray(item.tags) ? item.tags : null;
+      if (!itemTags || !itemTags.includes(tag)) continue;
     }
 
-    if (terms.length > 0) {
-      const searchable = `${item.id} ${item.author} ${item.sourcePlatform} ${item.threadTitle} ${item.timestampUtc} ${item.timestampBeijing} ${item.tags.join(" ")} ${item.text}`.toLowerCase();
-      for (const term of terms) {
-        if (!searchable.includes(term)) return false;
+    if (hasTerms) {
+      const idx = getArchiveSearchEntry(item);
+      if ((idx.bgLo & qLo) !== qLo || (idx.bgHi & qHi) !== qHi) continue;
+      let matched = true;
+      for (let ti = 0; ti < terms.length; ti += 1) {
+        if (!idx.searchable.includes(terms[ti])) {
+          matched = false;
+          break;
+        }
       }
+      if (!matched) continue;
+      decorated.push({
+        item,
+        exact: idx.idLower === normalizedQuery ? 1 : 0,
+        titleHit: idx.titleLower.includes(normalizedQuery) ? 1 : 0,
+        ts: item.timestampUtc ?? "",
+        tsIso: idx.tsIso,
+      });
+    } else {
+      const ts = item.timestampUtc ?? "";
+      decorated.push({
+        item,
+        exact: 0,
+        titleHit: 0,
+        ts,
+        tsIso: FIXED_ISO_UTC_TS_RE.test(ts),
+      });
     }
+  }
 
-    return true;
-  });
-
-  return [...filtered].sort((a, b) => {
+  decorated.sort((a, b) => {
     if (normalizedQuery) {
-      const aExact = a.id.toLowerCase() === normalizedQuery ? 1 : 0;
-      const bExact = b.id.toLowerCase() === normalizedQuery ? 1 : 0;
-      if (aExact !== bExact) return bExact - aExact;
-
-      const aTitleHit = a.threadTitle.toLowerCase().includes(normalizedQuery)
-        ? 1
-        : 0;
-      const bTitleHit = b.threadTitle.toLowerCase().includes(normalizedQuery)
-        ? 1
-        : 0;
-      if (aTitleHit !== bTitleHit) return bTitleHit - aTitleHit;
+      if (a.exact !== b.exact) return b.exact - a.exact;
+      if (a.titleHit !== b.titleHit) return b.titleHit - a.titleHit;
     }
 
-    if (a.featured !== b.featured) return a.featured ? -1 : 1;
-    if (a.isSatoshi !== b.isSatoshi) return a.isSatoshi ? -1 : 1;
+    if (a.item.featured !== b.item.featured) return a.item.featured ? -1 : 1;
+    if (a.item.isSatoshi !== b.item.isSatoshi) return a.item.isSatoshi ? -1 : 1;
 
-    return a.timestampUtc.localeCompare(b.timestampUtc);
+    if (a.tsIso && b.tsIso) {
+      return a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0;
+    }
+    return a.ts.localeCompare(b.ts);
   });
+
+  const out = new Array<ArchiveEntry>(decorated.length);
+  for (let i = 0; i < decorated.length; i += 1) {
+    out[i] = decorated[i].item;
+  }
+  return out;
 }
 
 export function parseArchiveHash(hash: string): ParsedArchiveHash {
-  const cleaned = (hash || "").trim();
-  if (!cleaned.startsWith("#archive")) {
+  const cleaned = typeof hash === "string" ? hash.trim() : "";
+  if (cleaned !== "#archive" && !cleaned.startsWith("#archive?")) {
     return { isArchiveHash: false, id: null, query: null, tag: null };
   }
 
@@ -574,8 +877,8 @@ export function parseArchiveHash(hash: string): ParsedArchiveHash {
   }
 
   const params = new URLSearchParams(cleaned.slice(qIndex + 1));
-  const rawId = params.get("id")?.trim() || null;
-  const rawQuery = params.get("q")?.trim() || null;
+  const safeId = sanitizeArchiveId(params.get("id"));
+  const safeQuery = sanitizeArchiveQuery(params.get("q"));
   const rawTag = params.get("tag")?.trim() || null;
   const tag =
     rawTag && VALID_ARCHIVE_TAGS.has(rawTag as ArchiveTag)
@@ -584,8 +887,8 @@ export function parseArchiveHash(hash: string): ParsedArchiveHash {
 
   return {
     isArchiveHash: true,
-    id: rawId,
-    query: rawQuery,
+    id: safeId,
+    query: safeQuery,
     tag,
   };
 }
@@ -596,9 +899,13 @@ export function buildArchiveHash(params: {
   tag?: ArchiveTag | null;
 }): string {
   const search = new URLSearchParams();
-  if (params.id) search.set("id", params.id);
-  if (params.query && params.query.trim()) search.set("q", params.query.trim());
-  if (params.tag) search.set("tag", params.tag);
+  const safeId = sanitizeArchiveId(params.id);
+  const safeQuery = sanitizeArchiveQuery(params.query);
+  if (safeId) search.set("id", safeId);
+  if (safeQuery) search.set("q", safeQuery);
+  if (params.tag && VALID_ARCHIVE_TAGS.has(params.tag)) {
+    search.set("tag", params.tag);
+  }
   const qs = search.toString();
   return qs ? `#archive?${qs}` : "#archive";
 }
@@ -611,7 +918,7 @@ export function buildArchiveDeepLink(
     tag?: ArchiveTag | null;
   }
 ): string {
-  const cleanBase = baseUrl.split("#")[0];
+  const cleanBase = sanitizeHttpBaseUrl(baseUrl);
   return `${cleanBase}${buildArchiveHash(params)}`;
 }
 
@@ -619,7 +926,7 @@ export function buildQuoteShareUrl(
   origin: string,
   entry: ArchiveEntry
 ): string {
-  const cleanOrigin = origin.replace(/\/+$/, "");
+  const cleanOrigin = sanitizeHttpOrigin(origin);
   if (entry.hasStaticOg) {
     return `${cleanOrigin}/q/${encodeURIComponent(entry.id)}`;
   }

@@ -29,15 +29,32 @@ const LANG_STORAGE_KEY = "bhbtc-workstation-lang";
 
 function getInitialLang(): WorkstationLang {
   if (typeof window === "undefined") return "zh";
-  const stored = window.localStorage.getItem(LANG_STORAGE_KEY);
-  return stored === "en" ? "en" : "zh";
+  try {
+    const stored = window.localStorage.getItem(LANG_STORAGE_KEY);
+    return stored === "en" ? "en" : "zh";
+  } catch {
+    return "zh";
+  }
+}
+
+function persistLang(next: WorkstationLang): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LANG_STORAGE_KEY, next);
+  } catch {
+    // Ignore storage access errors (private mode / blocked storage)
+  }
 }
 
 function getInitialMode(): WorkstationMode {
   if (typeof window === "undefined") return "human";
-  const params = new URLSearchParams(window.location.search);
-  if (params.get("mode") === "agent" || window.location.hash === "#agent") {
-    return "agent";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("mode") === "agent" || window.location.hash === "#agent") {
+      return "agent";
+    }
+  } catch {
+    // ignore
   }
   return "human";
 }
@@ -53,17 +70,13 @@ export function WorkstationProvider({
 
   const setLang = useCallback((next: WorkstationLang) => {
     setLangState(next);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(LANG_STORAGE_KEY, next);
-    }
+    persistLang(next);
   }, []);
 
   const toggleLang = useCallback(() => {
     setLangState(prev => {
       const next: WorkstationLang = prev === "zh" ? "en" : "zh";
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(LANG_STORAGE_KEY, next);
-      }
+      persistLang(next);
       return next;
     });
   }, []);

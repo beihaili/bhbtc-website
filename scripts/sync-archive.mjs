@@ -12,14 +12,21 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 
-const DEFAULT_SOURCE_DIR =
-  "/Users/beihai/code/Bitcoin/bitcoinstory/Stories-about-Bitcoin/资料";
+const DEFAULT_SOURCE_DIR = path.join(
+  os.homedir(),
+  "code",
+  "Bitcoin",
+  "bitcoinstory",
+  "Stories-about-Bitcoin",
+  "资料"
+);
 const SOURCE_DIR = process.env.SATOSHI_ARCHIVE_SOURCE_DIR || DEFAULT_SOURCE_DIR;
 const DATA_DIR = path.join(REPO_ROOT, "client", "public", "data");
 
@@ -112,19 +119,52 @@ const EMOTICON_MAP = {
 const KNOWN_HTML_TAG_RE =
   /<\/?(?:div|br|p|a|ul|ol|li|img|b|i|strong|em|del|span|tt|hr|sub|sup|table|thead|tbody|tr|td|th|blockquote|pre|code)\b[^>]*>/gi;
 
+function safeFromCodePoint(cp, rawMatch) {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) {
+    return rawMatch;
+  }
+  return String.fromCodePoint(cp);
+}
+
+const NAMED_HTML_ENTITIES = Object.freeze({
+  nbsp: " ",
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  amp: "&",
+});
+
+const HTML_ENTITY_RE =
+  /\u00a0|&(nbsp|quot|apos|lt|gt|amp);|&#(\d+);|&#x([0-9a-f]+);/gi;
+const CRLF_RE = /\r\n?/g;
+const POST_DIV_OPEN_RE = /^\s*<div\s+class="post">\s*/i;
+const POST_DIV_CLOSE_RE = /\s*<\/div>\s*$/i;
+const IMG_ALT_RE = /<img\b[^>]*alt="([^"]*)"[^>]*\/?>/gi;
+const STRUCTURAL_TAG_RE =
+  /<br\s*\/?>|<hr\s*\/?>|<\/(?:p|li|tr)>|<li\b[^>]*>|<\/td>\s*<td\b[^>]*>/gi;
+const QUOTEHEADER_DIV_RE = /<div\s+class="quoteheader">([\s\S]*?)<\/div>/gi;
+const CODEHEADER_DIV_RE = /<div\s+class="codeheader">([\s\S]*?)<\/div>/gi;
+const INNER_QUOTE_DIV_RE =
+  /<div\s+class="quote">((?:(?!<div\b)[\s\S])*?)<\/div>/gi;
+const CODE_DIV_RE = /<div\s+class="code">([\s\S]*?)<\/div>/gi;
+const HORIZ_WS_RE = /[ \t]+/g;
+const LINE_TRAIL_SPACE_RE = / (?=\n|$)/g;
+const MULTI_NL_RE = /\n{3,}/g;
+
 function decodeHtmlEntities(input) {
-  return input
-    .replace(/&nbsp;/gi, " ")
-    .replace(/\u00a0/g, " ")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&amp;/gi, "&")
-    .replace(/&#(\d+);/g, (_, num) => String.fromCodePoint(Number(num)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) =>
-      String.fromCodePoint(parseInt(hex, 16))
-    );
+  const s = String(input || "");
+  if (!s.includes("&") && !s.includes("\u00a0")) return s;
+  return s.replace(
+    HTML_ENTITY_RE,
+    (match, named, dec, hex) => {
+      if (match === "\u00a0") return " ";
+      if (named) return NAMED_HTML_ENTITIES[named.toLowerCase()];
+      if (dec) return safeFromCodePoint(Number(dec), match);
+      if (hex) return safeFromCodePoint(parseInt(hex, 16), match);
+      return match;
+    }
+  );
 }
 
 /**
@@ -132,75 +172,81 @@ function decodeHtmlEntities(input) {
  * Preserves quote blocks prefixed with `> ` so quoted context is clearly
  * separated from the author's own words.
  */
+const IMG_QUICK_RE = /<img\b/i;
+const QUOTEHEADER_QUICK_RE = /quoteheader/i;
+const CODEHEADER_QUICK_RE = /codeheader/i;
+const QUOTE_QUICK_RE = /class="quote"/i;
+const CODE_QUICK_RE = /class="code"/i;
+const TRAILING_WS_NL_RE = /[ \t]+\n/g;
+
 function cleanForumHtml(rawHtml) {
   if (!rawHtml) return "";
 
-  let html = String(rawHtml).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  let html = String(rawHtml);
+  if (html.includes("\r")) html = html.replace(CRLF_RE, "\n");
+  if (html.includes("<")) {
+    html = html.replace(POST_DIV_OPEN_RE, "");
+    html = html.replace(POST_DIV_CLOSE_RE, "");
 
-  html = html
-    .replace(/^\s*<div\s+class="post">\s*/i, "")
-    .replace(/\s*<\/div>\s*$/i, "");
-
-  html = html.replace(/<img\b[^>]*alt="([^"]*)"[^>]*\/?>/gi, (_, alt) => {
-    const mapped = EMOTICON_MAP[alt.toLowerCase()];
-    return mapped !== undefined ? ` ${mapped} ` : " ";
-  });
-
-  html = html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<hr\s*\/?>/gi, "\n---\n")
-    .replace(/<\/(?:p|li|tr)>/gi, "\n")
-    .replace(/<li\b[^>]*>/gi, "- ")
-    .replace(/<\/td>\s*<td\b[^>]*>/gi, " | ");
-
-  html = html.replace(
-    /<div\s+class="quoteheader">([\s\S]*?)<\/div>/gi,
-    (_, inner) => {
-      const label = inner.replace(KNOWN_HTML_TAG_RE, "").trim();
-      return label ? `\n> [${label}]\n` : "\n";
+    if (IMG_QUICK_RE.test(html)) {
+      html = html.replace(IMG_ALT_RE, (_, alt) => {
+        const mapped = EMOTICON_MAP[alt.toLowerCase()];
+        return mapped !== undefined ? ` ${mapped} ` : " ";
+      });
     }
-  );
 
-  html = html.replace(
-    /<div\s+class="codeheader">([\s\S]*?)<\/div>/gi,
-    (_, inner) => {
-      const label = inner.replace(KNOWN_HTML_TAG_RE, "").trim();
-      return label ? `\n${label}\n` : "\n";
-    }
-  );
-
-  let safety = 0;
-  const innerQuoteRe =
-    /<div\s+class="quote">((?:(?!<div\b)[\s\S])*?)<\/div>/gi;
-  while (innerQuoteRe.test(html) && safety < 20) {
-    safety += 1;
-    html = html.replace(innerQuoteRe, (_, inner) => {
-      const lines = inner
-        .replace(KNOWN_HTML_TAG_RE, "")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => (line.startsWith(">") ? `>${line}` : `> ${line}`));
-      return lines.length ? `\n${lines.join("\n")}\n\n` : "\n";
+    html = html.replace(STRUCTURAL_TAG_RE, (tag) => {
+      const c1 = tag.charCodeAt(1) | 32;
+      if (c1 === 104) return "\n---\n"; // <hr
+      if (c1 === 108) return "- "; // <li
+      if (tag.charCodeAt(1) === 47 && (tag.charCodeAt(2) | 32) === 116 && (tag.charCodeAt(3) | 32) === 100) {
+        return " | "; // </td...
+      }
+      return "\n";
     });
+
+    if (QUOTEHEADER_QUICK_RE.test(html)) {
+      html = html.replace(QUOTEHEADER_DIV_RE, (_, inner) => {
+        const label = inner.replace(KNOWN_HTML_TAG_RE, "").trim();
+        return label ? `\n> [${label}]\n` : "\n";
+      });
+    }
+
+    if (CODEHEADER_QUICK_RE.test(html)) {
+      html = html.replace(CODEHEADER_DIV_RE, (_, inner) => {
+        const label = inner.replace(KNOWN_HTML_TAG_RE, "").trim();
+        return label ? `\n${label}\n` : "\n";
+      });
+    }
+
+    if (QUOTE_QUICK_RE.test(html)) {
+      for (let safety = 0; safety < 20; safety += 1) {
+        const next = html.replace(INNER_QUOTE_DIV_RE, (_, inner) => {
+          const lines = inner
+            .replace(KNOWN_HTML_TAG_RE, "")
+            .split("\n")
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .map((line) => (line.startsWith(">") ? `>${line}` : `> ${line}`));
+          return lines.length ? `\n${lines.join("\n")}\n\n` : "\n";
+        });
+        if (next === html) break;
+        html = next;
+      }
+    }
+
+    if (CODE_QUICK_RE.test(html)) {
+      html = html.replace(CODE_DIV_RE, (_, inner) => `\n${inner.trim()}\n\n`);
+    }
+
+    html = html.replace(KNOWN_HTML_TAG_RE, "");
   }
 
-  html = html.replace(
-    /<div\s+class="code">([\s\S]*?)<\/div>/gi,
-    (_, inner) => `\n${inner.trim()}\n\n`
-  );
-
-  let text = html.replace(KNOWN_HTML_TAG_RE, "");
-  text = decodeHtmlEntities(text);
-
-  const cleanedLines = text
-    .split("\n")
-    .map((line) => line.replace(/[ \t]+/g, " ").trimEnd());
-
-  return cleanedLines
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  let text = decodeHtmlEntities(html);
+  text = text.replace(HORIZ_WS_RE, " ");
+  text = text.replace(TRAILING_WS_NL_RE, "\n");
+  text = text.replace(MULTI_NL_RE, "\n\n");
+  return text.trim();
 }
 
 /**
@@ -1058,4 +1104,11 @@ function main() {
   );
 }
 
-main();
+export { decodeHtmlEntities, cleanForumHtml };
+
+const isMainModule =
+  typeof process.argv[1] === "string" &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMainModule) {
+  main();
+}

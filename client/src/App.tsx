@@ -13,6 +13,7 @@ import BlogPost from "./pages/BlogPost";
 import Contact from "./pages/Contact";
 import AILearning from "./pages/AILearning";
 import AIWorkbench from "./pages/AIWorkbench";
+import { sanitizePostSlug } from "./site/routes";
 
 function Router() {
   return (
@@ -32,7 +33,15 @@ function Router() {
         <Redirect to="/lab" replace />
       </Route>
       <Route path="/blog/:id">
-        {params => <Redirect to={`/writing/${params.id}`} replace />}
+        {params => {
+          const safeSlug = sanitizePostSlug(params.id);
+          return (
+            <Redirect
+              to={safeSlug ? `/writing/${safeSlug}` : "/writing"}
+              replace
+            />
+          );
+        }}
       </Route>
       <Route path="/blog">
         <Redirect to="/writing" replace />

@@ -16,7 +16,7 @@ import {
   Tag,
 } from "lucide-react";
 import { blogPosts } from "@/data/blogPosts";
-import { Streamdown } from "streamdown";
+import SafeMarkdown from "@/components/SafeMarkdown";
 import { toast } from "sonner";
 import { useTheme } from "@/contexts/ThemeContext";
 
@@ -84,9 +84,27 @@ export default function BlogPost() {
     );
   }
 
-  const handleShare = () => {
-    navigator.clipboard.writeText(window.location.href);
-    toast.success("链接已复制到剪贴板");
+  const handleShare = async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = url;
+        textarea.setAttribute("readonly", "true");
+        textarea.style.position = "fixed";
+        textarea.style.left = "-9999px";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(textarea);
+        if (!ok) throw new Error("copy failed");
+      }
+      toast.success("链接已复制到剪贴板");
+    } catch {
+      toast.error("复制失败，请直接复制浏览器地址栏");
+    }
   };
 
   const relatedPosts = blogPosts
@@ -182,7 +200,7 @@ export default function BlogPost() {
                     theme === "dark" ? "prose-invert" : ""
                   }`}
                 >
-                  <Streamdown>{post.content}</Streamdown>
+                  <SafeMarkdown>{post.content}</SafeMarkdown>
                 </div>
 
                 <div className="mt-12 border-t border-border pt-8">
