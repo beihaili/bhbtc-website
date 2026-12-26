@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,8 +9,12 @@ import type { ArchiveDataset } from "./satoshiArchive";
 import {
   ATLAS_CORE_TOPICS,
   type AtlasDataset,
+  computeAtlasSourceBreakdown,
   filterAtlasEntries,
   formatAtlasDayStamp,
+  loadTopicAtlas,
+  resetTopicAtlasCacheForTest,
+  resolveMonthFilterForOutlierToggle,
   sanitizeExternalHttpUrl,
 } from "./topicAtlas";
 import { BITCOIN_MYTHS } from "./bitcoinMyths";
@@ -151,8 +156,221 @@ describe("satoshi-topic-atlas.json deterministic indexer & integrity", () => {
     });
     expect(july2010Consensus.some((e) => e.id === "topic202-msg2133")).toBe(true);
 
+    // Uppercase, mixed-case, and invisible-char sanitized queries must still match
+    const upperMatches = filterAtlasEntries(atlas.entries, {
+      topic: "consensus-pow",
+      month: "2010-07",
+      platform: "bitcointalk",
+      query: "QUANTUM",
+      includeOutlier: false,
+      sort: "featured",
+    });
+    expect(upperMatches.map((e) => e.id)).toEqual(
+      july2010Consensus.map((e) => e.id)
+    );
+
+    const invisMatches = filterAtlasEntries(atlas.entries, {
+      topic: "all",
+      month: null,
+      platform: "all",
+      query: "quantum\u200b",
+      includeOutlier: false,
+      sort: "oldest",
+    });
+    expect(invisMatches.some((e) => e.id === "topic202-msg2133")).toBe(true);
+
     const outlier = atlas.entries.find((e) => e.id === "p2p-post14")!;
     expect(formatAtlasDayStamp(outlier)).toBe("2014 DISPUTED OUTLIER");
+
+    // Source breakdown must reconcile to 581 when disputed outlier is excluded (P2P=3, not 4)
+    expect(computeAtlasSourceBreakdown(atlas.entries, true)).toEqual({
+      bitcointalk: 539,
+      p2pfoundation: 4,
+      email: 39,
+    });
+    expect(computeAtlasSourceBreakdown(atlas.entries, false)).toEqual({
+      bitcointalk: 539,
+      p2pfoundation: 3,
+      email: 39,
+    });
+
+    // Hiding outlier clears disputed-only month selection instead of leaving 0 results
+    expect(
+      resolveMonthFilterForOutlierToggle(atlas.timeline, "2014-03", false)
+    ).toBeNull();
+    expect(
+      resolveMonthFilterForOutlierToggle(atlas.timeline, "2010-07", false)
+    ).toBe("2010-07");
+  });
+
+  it("exits non-zero on --check drift and rejects poisoned archive sourceUrl in isolated sandbox", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-cli-test-"));
+    try {
+      const tmpScriptsDir = path.join(tmpDir, "scripts");
+      const tmpDataDir = path.join(tmpDir, "client/public/data");
+      fs.mkdirSync(tmpScriptsDir, { recursive: true });
+      fs.mkdirSync(tmpDataDir, { recursive: true });
+      const tmpIndexer = path.join(tmpScriptsDir, "build-topic-atlas.mjs");
+      fs.copyFileSync(INDEXER_SCRIPT, tmpIndexer);
+
+      const sampleArchive = {
+        version: 1,
+        items: archive.items.slice(0, 5),
+      };
+      fs.writeFileSync(
+        path.join(tmpDataDir, "satoshi-archive.json"),
+        JSON.stringify(sampleArchive),
+        "utf8"
+      );
+
+      // Build valid output first, then verify --check passes
+      const buildRes = spawnSync(process.execPath, [tmpIndexer], {
+        cwd: tmpDir,
+        encoding: "utf8",
+      });
+      expect(buildRes.status).toBe(0);
+
+      const okCheck = spawnSync(process.execPath, [tmpIndexer, "--check"], {
+        cwd: tmpDir,
+        encoding: "utf8",
+      });
+      expect(okCheck.status).toBe(0);
+
+      // Introduce drift and assert --check fails non-zero
+      const outFile = path.join(tmpDataDir, "satoshi-topic-atlas.json");
+      fs.writeFileSync(
+        outFile,
+        fs.readFileSync(outFile, "utf8").replace('"version": 1', '"version": 2'),
+        "utf8"
+      );
+      const driftCheck = spawnSync(process.execPath, [tmpIndexer, "--check"], {
+        cwd: tmpDir,
+        encoding: "utf8",
+      });
+      expect(driftCheck.status).not.toBe(0);
+
+      // Poison sourceUrl with control char / unicode whitespace / port :0 and assert rejection
+      for (const badUrl of [
+        "https://bitcointalk.org/index.php?topic=1\n",
+        "\u00a0https://bitcointalk.org/index.php?topic=1",
+        "https://bitcointalk.org:0/index.php?topic=1",
+        "https://bitcointalk.org\\evil",
+      ]) {
+        const poisoned = {
+          version: 1,
+          items: [
+            {
+              ...archive.items.find((i) => i.isSatoshi)!,
+              sourceUrl: badUrl,
+            },
+          ],
+        };
+        fs.writeFileSync(
+          path.join(tmpDataDir, "satoshi-archive.json"),
+          JSON.stringify(poisoned),
+          "utf8"
+        );
+        const failRes = spawnSync(process.execPath, [tmpIndexer], {
+          cwd: tmpDir,
+          encoding: "utf8",
+        });
+        expect(
+          failRes.status,
+          `Indexer must reject unsafe sourceUrl ${JSON.stringify(badUrl)}`
+        ).not.toBe(0);
+      }
+      // Reject duplicate IDs, non-boolean disputedOutlier, and non-2008..2010 verified dates
+      const firstSatoshi = archive.items.find((i) => i.isSatoshi && !i.disputedOutlier)!;
+      const badPayloads = [
+        {
+          name: "duplicate id",
+          items: [firstSatoshi, { ...firstSatoshi }],
+        },
+        {
+          name: "non-boolean disputedOutlier",
+          items: [{ ...firstSatoshi, disputedOutlier: "false" }],
+        },
+        {
+          name: "2014 date marked non-disputed",
+          items: [
+            {
+              ...firstSatoshi,
+              timestampUtc: "2014-03-07T01:17:00Z",
+              disputedOutlier: false,
+            },
+          ],
+        },
+        {
+          name: "null id / malformed item",
+          items: [{ ...firstSatoshi, id: null }],
+        },
+      ];
+      for (const bad of badPayloads) {
+        fs.writeFileSync(
+          path.join(tmpDataDir, "satoshi-archive.json"),
+          JSON.stringify({ version: 1, items: bad.items }),
+          "utf8"
+        );
+        const failRes = spawnSync(process.execPath, [tmpIndexer], {
+          cwd: tmpDir,
+          encoding: "utf8",
+        });
+        expect(
+          failRes.status,
+          `Indexer must reject malformed payload: ${bad.name}`
+        ).not.toBe(0);
+      }
+
+      // Raw quotes in sourceUrl must never pass unescaped into generated output
+      fs.writeFileSync(
+        path.join(tmpDataDir, "satoshi-archive.json"),
+        JSON.stringify({
+          version: 1,
+          items: [
+            {
+              ...firstSatoshi,
+              sourceUrl: 'https://ok.example/" onmouseover="alert(1)',
+            },
+          ],
+        }),
+        "utf8"
+      );
+      const quoteRes = spawnSync(process.execPath, [tmpIndexer], {
+        cwd: tmpDir,
+        encoding: "utf8",
+      });
+      if (quoteRes.status === 0) {
+        const emitted = fs.readFileSync(outFile, "utf8");
+        expect(emitted).not.toContain('onmouseover="');
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects malformed atlas payloads lacking stats or invalid entries in loadTopicAtlas", async () => {
+    resetTopicAtlasCacheForTest();
+    const badPayloads = [
+      { version: 1, entries: [], timeline: [] },
+      {
+        version: 1,
+        stats: atlas.stats,
+        entries: [null],
+        timeline: [],
+      },
+    ];
+    for (const payload of badPayloads) {
+      resetTopicAtlasCacheForTest();
+      const malformedFetcher = async () =>
+        new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      await expect(
+        loadTopicAtlas(malformedFetcher as typeof fetch)
+      ).rejects.toThrow(/Invalid satoshi-topic-atlas\.json schema/i);
+    }
+    resetTopicAtlasCacheForTest();
   });
 });
 
@@ -177,7 +395,7 @@ describe("bitcoinMyths.ts verbatim primary quote & integrity contract", () => {
     }
   });
 
-  it("backs 100% of citations with verbatim quotes & exact UTC timestamps from verified Satoshi entries", () => {
+  it("backs 100% of citations with verbatim non-quoted Satoshi text & exact UTC timestamps", () => {
     for (const myth of BITCOIN_MYTHS) {
       expect(myth.citations.length).toBeGreaterThanOrEqual(1);
       expect(RAW_HTML_OR_XSS_RE.test(myth.myth.zh)).toBe(false);
@@ -195,11 +413,11 @@ describe("bitcoinMyths.ts verbatim primary quote & integrity contract", () => {
         expect(cite.timestampUtc).toBe(entry!.timestampUtc);
         expect(sanitizeExternalHttpUrl(entry!.sourceUrl)).not.toBeNull();
 
-        const normalizedEntry = normalizeWs(entry!.text);
+        const ownBody = stripQuoteLines(entry!.text);
         const normalizedQuote = normalizeWs(cite.exactQuote);
         expect(
-          normalizedEntry.includes(normalizedQuote),
-          `Quote in ${myth.id} (${cite.archiveId}) is not verbatim in satoshi-archive.json:\n"${normalizedQuote}"`
+          ownBody.includes(normalizedQuote),
+          `Quote in ${myth.id} (${cite.archiveId}) is not in Satoshi's own non-quoted text:\n"${normalizedQuote}"`
         ).toBe(true);
 
         expect(RAW_HTML_OR_XSS_RE.test(cite.exactQuote)).toBe(false);
@@ -210,32 +428,73 @@ describe("bitcoinMyths.ts verbatim primary quote & integrity contract", () => {
   });
 });
 
-describe("URL sanitization & SSR render XSS safety", () => {
-  it("blocks dangerous URL schemes and credentials", () => {
+describe("URL sanitization, a11y, ZH/EN parity & SSR render XSS safety", () => {
+  it("blocks dangerous URL schemes, control chars, unicode whitespace, bidi, encoded controls, and :0 ports", () => {
     expect(sanitizeExternalHttpUrl("https://bitcointalk.org/index.php?topic=202")).toBe(
       "https://bitcointalk.org/index.php?topic=202"
     );
-    expect(sanitizeExternalHttpUrl("javascript:alert(1)")).toBeNull();
-    expect(sanitizeExternalHttpUrl("vbscript:msgbox(1)")).toBeNull();
-    expect(sanitizeExternalHttpUrl("data:text/html,<script>alert(1)</script>")).toBeNull();
-    expect(sanitizeExternalHttpUrl("https://user:pass@example.com")).toBeNull();
-    expect(sanitizeExternalHttpUrl("https://example.com\\evil")).toBeNull();
+    const badUrls = [
+      "javascript:alert(1)",
+      "javascript://example.com/alert(1)",
+      "JaVaScRiPt:alert(1)",
+      "vbscript:msgbox(1)",
+      "ftp://example.com/satoshi.txt",
+      "data:text/html,<script>alert(1)</script>",
+      "DATA:text/html,<script>alert(1)</script>",
+      "https://user:pass@example.com",
+      "https://example.com\\evil",
+      "\nhttps://bitcointalk.org/index.php?topic=202",
+      "\thttps://bitcointalk.org/index.php?topic=202",
+      "https://bitcointalk.org/index.php?topic=202\r",
+      "\u00a0https://bitcointalk.org/index.php?topic=202",
+      "\u3000https://bitcointalk.org/index.php?topic=202",
+      "https://bitcointalk.org/\u00a0evil",
+      "https://bitcointalk.org/\u202eevil",
+      "\ufeffhttps://bitcointalk.org/index.php?topic=202",
+      "https://bitcointalk.org/\u200bevil",
+      "https://bitcointalk.org/\u0085evil",
+      "https://bitcointalk.org/%0d%0aSet-Cookie:a=b",
+      "https://bitcointalk.org/%00",
+      "https://bitcointalk.org/%E2%80%AE",
+      "https://bitcointalk.org:0/index.php?topic=202",
+    ];
+    for (const bad of badUrls) {
+      expect(
+        sanitizeExternalHttpUrl(bad),
+        `Must reject unsafe URL ${JSON.stringify(bad)}`
+      ).toBeNull();
+    }
   });
 
-  it("renders both components cleanly under SSR without raw script/event XSS markup", () => {
-    for (const lang of ["zh", "en"] as const) {
-      const atlasHtml = renderToStaticMarkup(
-        React.createElement(SatoshiTopicAtlas, { lang })
-      );
-      expect(atlasHtml).toContain('id="atlas"');
-      expect(atlasHtml).not.toMatch(/<script\b/i);
+  it("renders both components cleanly under SSR with a11y landmarks, ZH/EN parity, and zero XSS", () => {
+    const zhAtlasHtml = renderToStaticMarkup(
+      React.createElement(SatoshiTopicAtlas, { lang: "zh" })
+    );
+    expect(zhAtlasHtml).toContain('id="atlas"');
+    expect(zhAtlasHtml).toContain('aria-pressed="true"');
+    expect(zhAtlasHtml).not.toMatch(/<script\b/i);
 
-      const mythsHtml = renderToStaticMarkup(
-        React.createElement(MythBusterScorecard, { lang })
-      );
-      expect(mythsHtml).toContain('id="myths"');
-      expect(mythsHtml).not.toMatch(/<script\b/i);
-      expect(mythsHtml).not.toMatch(/\bonerror=/i);
-    }
+    const enAtlasHtml = renderToStaticMarkup(
+      React.createElement(SatoshiTopicAtlas, { lang: "en" })
+    );
+    expect(enAtlasHtml).toContain('id="atlas"');
+    expect(enAtlasHtml).not.toMatch(/[\u4e00-\u9fff]/);
+
+    const zhMythsHtml = renderToStaticMarkup(
+      React.createElement(MythBusterScorecard, { lang: "zh" })
+    );
+    expect(zhMythsHtml).toContain('id="myths"');
+    expect(zhMythsHtml).toContain('role="progressbar"');
+    expect(zhMythsHtml).toContain('aria-expanded="true"');
+    expect(zhMythsHtml).toContain('aria-pressed="true"');
+    expect(zhMythsHtml).not.toContain("Satoshi ·");
+    expect(zhMythsHtml).not.toMatch(/<script\b/i);
+    expect(zhMythsHtml).not.toMatch(/\bonerror=/i);
+
+    const enMythsHtml = renderToStaticMarkup(
+      React.createElement(MythBusterScorecard, { lang: "en" })
+    );
+    expect(enMythsHtml).toContain('id="myths"');
+    expect(enMythsHtml).not.toMatch(/[\u4e00-\u9fff]/);
   });
 });
