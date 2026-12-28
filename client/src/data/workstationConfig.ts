@@ -21,9 +21,11 @@ export interface ArchiveHotQuery {
 
 export const TOPBAR_SECTION_LINKS: TopBarLinkItem[] = [
   { id: "sats4tokens", label: { zh: "sats4tokens", en: "sats4tokens" } },
-  { id: "archive", label: { zh: "中本聪原档", en: "Archive" } },
-  { id: "forensics", label: { zh: "法医 & 战情", en: "Forensics" } },
-  { id: "chronicle", label: { zh: "通史 & 验证", en: "Chronicle" } },
+  { id: "archive", label: { zh: "原档", en: "Archive" } },
+  { id: "atlas", label: { zh: "主题图谱", en: "Atlas" } },
+  { id: "myths", label: { zh: "辟谣卡", en: "Myths" } },
+  { id: "forensics", label: { zh: "法医", en: "Forensics" } },
+  { id: "chronicle", label: { zh: "通史", en: "Chronicle" } },
 ];
 
 export const HERO_METRICS: HeroMetricTile[] = [

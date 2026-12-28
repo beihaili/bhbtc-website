@@ -7,18 +7,22 @@ description: Verify bhbtc.xyz build, types, unit tests, static asset integrity, 
 
 Run this verification workflow before committing or deploying changes to `bhbtc.xyz`.
 
-## 1. Typecheck, Unit Tests, and Build
+## 1. Typecheck, Build, Unit Tests, and GEO Verification
 
 ```bash
 pnpm check
-pnpm exec vitest run
 pnpm build
+pnpm exec vitest run
+pnpm verify:geo
 ```
+
+> Order matters on fresh clones: `pnpm build` generates `dist/public` (including prerendered HTML and GEO datasets) which `client/src/data/aiCrawlerGeo.test.ts` and `pnpm verify:geo` assert against. Always run `pnpm build` **before** `pnpm exec vitest run`.
 
 What this verifies:
 - TypeScript `strict` check (`tsc --noEmit`).
-- Contract tests for `profile`, `routes`, `satoshiArchive`, and `assets.test.ts` (all referenced `/images/*` exist, all blog IDs appear in `sitemap.xml`, Express security/404 guards intact, light-mode primary contrast and theme-aware `.workstation-dot-grid`).
-- Production client bundle (`dist/public`) + Express server bundle (`dist/index.js`).
+- Production client bundle (`dist/public`), prerendered routes, GEO datasets, and Express server bundle (`dist/index.js`).
+- Contract & security tests for `profile`, `routes`, `satoshiArchive`, `aiCrawlerGeo.test.ts`, and `assets.test.ts` (all referenced `/images/*` exist, all blog IDs appear in `sitemap.xml`, Express security/404 guards intact, light-mode primary contrast and theme-aware `.workstation-dot-grid`).
+- Offline Dec-2026 AI crawler GEO verification (`pnpm verify:geo`, 7/7 checks).
 
 ## 2. Headless Chrome Dual-Viewport × Dual-Theme Smoke QA
 

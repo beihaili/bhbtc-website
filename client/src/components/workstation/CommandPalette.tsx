@@ -24,6 +24,7 @@ import {
   FileCode2,
   GraduationCap,
   Languages,
+  Layers,
   ShieldCheck,
   Swords,
   Terminal,
@@ -189,6 +190,32 @@ export function CommandPalette() {
                 : "2008–2010 Satoshi Archive & Card Studio"}
             </span>
             <CommandShortcut>#archive</CommandShortcut>
+          </CommandItem>
+
+          <CommandItem
+            value="satoshi topic atlas 582 heatmap consensus scaling privacy monetary scripting governance"
+            onSelect={() => closeAndRun(() => jumpToSection("atlas"))}
+          >
+            <Layers className="h-4 w-4 text-[#38BDF8]" />
+            <span>
+              {lang === "zh"
+                ? "中本聪 582 原档语义主题图谱与热力图"
+                : "Satoshi 582-Archive Semantic Topic Atlas"}
+            </span>
+            <CommandShortcut>#atlas</CommandShortcut>
+          </CommandItem>
+
+          <CommandItem
+            value="bitcoin myth buster scorecard misconceptions quiz energy anonymous quantum spv"
+            onSelect={() => closeAndRun(() => jumpToSection("myths"))}
+          >
+            <ShieldCheck className="h-4 w-4 text-[#34D399]" />
+            <span>
+              {lang === "zh"
+                ? "比特币常见误区原档辟谣计分卡（12 题）"
+                : "Bitcoin Myth-Buster Scorecard (12 Verbatim Myths)"}
+            </span>
+            <CommandShortcut>#myths</CommandShortcut>
           </CommandItem>
 
           <CommandItem

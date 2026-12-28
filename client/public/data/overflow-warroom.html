@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aug 15, 2010 Value Overflow Incident War Room (CVE-2010-5139) | bhbtc.xyz</title>
+  <meta name="description" content="Static HTML sibling table for overflow-warroom.json reconstructing the 2h 36m response timeline to the 184.46B BTC block #74638 integer overflow bug." />
+  <link rel="canonical" href="https://bhbtc.xyz/data/overflow-warroom.html" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="alternate" type="text/plain" title="LLMs Index" href="/llms.txt" />
+  <link rel="alternate" type="application/json" title="Frictionless Data Package" href="/data/datapackage.json" />
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; padding: 24px 16px 48px; background: #0f141c; color: #e6edf3; font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif; line-height: 1.6; }
+    main { max-width: 1120px; margin: 0 auto; }
+    header { border-bottom: 1px solid #2b374a; padding-bottom: 16px; margin-bottom: 24px; }
+    nav { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; margin-bottom: 14px; }
+    a { color: #f9ba56; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .eyebrow { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #f7931a; letter-spacing: 0.04em; text-transform: uppercase; }
+    h1 { margin: 8px 0 10px; font-size: 28px; line-height: 1.25; color: #f8fafc; }
+    h2 { margin: 28px 0 12px; font-size: 19px; color: #f8fafc; }
+    p { margin: 0 0 12px; color: #cbd5e1; max-width: 900px; }
+    .meta-box { background: #161d29; border: 1px solid #2b374a; border-left: 4px solid #f7931a; border-radius: 8px; padding: 14px 18px; margin: 16px 0 24px; font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; background: #161d29; border: 1px solid #2b374a; font-size: 13px; }
+    th, td { border: 1px solid #2b374a; padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #111722; color: #f9ba56; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #f8fafc; word-break: break-all; }
+    footer { margin-top: 36px; border-top: 1px solid #2b374a; padding-top: 16px; font-size: 13px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <nav aria-label="Site navigation">
+      <a href="/">Home Workstation</a>
+      <a href="/writing">Research Writing</a>
+      <a href="/projects">Open-Source Projects</a>
+      <a href="/about">About</a>
+      <a href="/contact">Contact</a>
+      <a href="/data/datapackage.html">Data Package</a>
+      <a href="/data/whitepapers.html">Whitepapers Table</a>
+      <a href="/data/satoshi-archive-index.html">Archive Index Table</a>
+      <a href="/llms.txt">llms.txt</a>
+    </nav>
+    <div class="eyebrow">INCIDENT REPLAY · CVE-2010-5139 · BLOCK #74638</div>
+    <h1>Aug 15, 2010 Value Overflow Incident War Room (CVE-2010-5139)</h1>
+    <p>Minute-by-minute archival reconstruction of the August 15, 2010 Bitcoin value overflow incident (CVE-2010-5139) at block height 74,638, where an int64_t wrap created 184,467,440,737.09551616 BTC before Satoshi Nakamoto, Gavin Andresen, and Jeff Garzik shipped the CheckTransaction() patch and reorged onto the valid chain in 2 hours and 36 minutes.</p>
+    <div class="meta-box">
+      <strong>Machine-Readable Downloads &amp; Sibling Endpoints:</strong> <a href="/data/overflow-warroom.json">overflow-warroom.json</a> · <a href="/#warroom">Interactive War Room</a> · <a href="/q/topic823-msg9530">CheckTransaction Fix Quote</a><br />
+      <strong>Provenance &amp; License:</strong> Reconstructed directly from Bitcointalk topic=823 and mailing-list email-61.
+    </div>
+  </header>
+  <section>
+  <h2>CVE-2010-5139 Incident Parameters</h2>
+  <div style="overflow-x:auto;">
+    <table>
+      <thead>
+        <tr><th>Field</th><th>Value</th><th>Context</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>CVE Identifier</td><td><code>CVE-2010-5139</code></td><td>2010-08-15 (Bitcoin Day 589)</td></tr>
+        <tr><td>Exploited Block Height</td><td>74638</td><td>Two outputs of 92233720368.54277039 BTC each (184467440737.09551616 BTC total)</td></tr>
+        <tr><td>Patch Response Window</td><td>2h 36m</td><td>SVN revision 132 published after 68 thread posts (15 by Satoshi)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+<section>
+  <h2>2h 36m Chronological Incident &amp; Reorg Timeline</h2>
+  <div style="overflow-x:auto;">
+    <table>
+      <thead>
+        <tr><th>Elapsed</th><th>timestamp_utc</th><th>author</th><th>phase</th><th>milestone_summary</th><th>bad / patched height</th><th>source</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>T+0m</code></td>
+          <td><code>2010-08-15T19:04:11Z</code></td>
+          <td>lfm</td>
+          <td><code>detect</code></td>
+          <td>Block #74638 Overflow Detected (184.46B BTC)</td>
+          <td>74638 / 74637</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9494#msg9494" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+83m</code></td>
+          <td><code>2010-08-15T20:26:44Z</code></td>
+          <td>NewLibertyStandard</td>
+          <td><code>detect</code></td>
+          <td>Community Debates Halting Mining</td>
+          <td>74647 / 74637</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9518#msg9518" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+94m</code></td>
+          <td><code>2010-08-15T20:38:33Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>alert</code></td>
+          <td>Satoshi Issues Mailing List Emergency Alert</td>
+          <td>74649 / 74637</td>
+          <td><a href="https://sourceforge.net/p/bitcoin/mailman/message/25954806/" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+96m</code></td>
+          <td><code>2010-08-15T20:39:42Z</code></td>
+          <td>Gavin Andresen</td>
+          <td><code>patch</code></td>
+          <td>Gavin Andresen Posts First Emergency Diff</td>
+          <td>74649 / 74637</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9524#msg9524" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+99m</code></td>
+          <td><code>2010-08-15T20:42:49Z</code></td>
+          <td>jgarzik</td>
+          <td><code>patch</code></td>
+          <td>Jeff Garzik Mirrors Raw Patch Gist</td>
+          <td>74650 / 74637</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9526#msg9526" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+115m</code></td>
+          <td><code>2010-08-15T20:59:09Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>patch</code></td>
+          <td>Satoshi Publishes CheckTransaction() C++ Fix</td>
+          <td>74652 / 74637</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9530#msg9530" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+123m</code></td>
+          <td><code>2010-08-15T21:06:45Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>freeze</code></td>
+          <td>Satoshi Calls on Miners to Stop Generating</td>
+          <td>74654 / 74637</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9531#msg9531" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+140m</code></td>
+          <td><code>2010-08-15T21:23:55Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>freeze</code></td>
+          <td>Satoshi Coordinates Pre-74000 Chain Snapshot</td>
+          <td>74657 / 74637</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9539#msg9539" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+156m</code></td>
+          <td><code>2010-08-15T21:40:19Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>commit</code></td>
+          <td>SVN rev 132 Uploaded (2h 36m Response)</td>
+          <td>74659 / 74637</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9548#msg9548" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+234m</code></td>
+          <td><code>2010-08-15T22:58:08Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>commit</code></td>
+          <td>Satoshi Advises Older Snapshots + SSE2 Speedup</td>
+          <td>74664 / 74637</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9573#msg9573" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+253m</code></td>
+          <td><code>2010-08-15T23:17:24Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>commit</code></td>
+          <td>Pre-74000 Bootstrap Chain Confirmed</td>
+          <td>74666 / 74637</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9576#msg9576" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+272m</code></td>
+          <td><code>2010-08-15T23:36:10Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>reorg</code></td>
+          <td>Bitcoin 0.3.10 Linux Build Ships with SSE2</td>
+          <td>74667 / 74638</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9584#msg9584" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+273m</code></td>
+          <td><code>2010-08-15T23:37:07Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>reorg</code></td>
+          <td>Satoshi Discusses Client Safe-Mode Warning</td>
+          <td>74667 / 74638</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9586#msg9586" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+357m</code></td>
+          <td><code>2010-08-16T01:00:45Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>reorg</code></td>
+          <td>Explaining Post-74638 Transaction Replay</td>
+          <td>74673 / 74645</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9623#msg9623" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+358m</code></td>
+          <td><code>2010-08-16T01:02:24Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>reorg</code></td>
+          <td>Troubleshooting Nodes Stuck at #74638</td>
+          <td>74673 / 74645</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9624#msg9624" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+368m</code></td>
+          <td><code>2010-08-16T01:12:05Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>reorg</code></td>
+          <td>How Legacy Clients Automatically Reorg</td>
+          <td>74674 / 74646</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9628#msg9628" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+432m</code></td>
+          <td><code>2010-08-16T02:16:10Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>reorg</code></td>
+          <td>Patched Chain Reaches +14 Clean Blocks</td>
+          <td>74676 / 74652</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9642#msg9642" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+454m</code></td>
+          <td><code>2010-08-16T02:38:21Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>reorg</code></td>
+          <td>Bad Chain at #74678 — Closing the Gap</td>
+          <td>74678 / 74656</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9648#msg9648" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+1075m</code></td>
+          <td><code>2010-08-16T12:59:38Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>reorg</code></td>
+          <td>Clean Chain Overtakes Bad Chain (~#74689)</td>
+          <td>74688 / 74720</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9734#msg9734" rel="noopener noreferrer">Source</a></td>
+        </tr>
+        <tr>
+          <td><code>T+1671m</code></td>
+          <td><code>2010-08-16T22:54:55Z</code></td>
+          <td>Satoshi Nakamoto</td>
+          <td><code>reorg</code></td>
+          <td>Post-Reorg Hygiene for Un-Upgraded Nodes</td>
+          <td>74688 / 74785</td>
+          <td><a href="https://bitcointalk.org/index.php?topic=823.msg9841#msg9841" rel="noopener noreferrer">Source</a></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+  <footer>
+    <p>Maintained by Beihai (@bhbtc1337 / GitHub beihaili) on <a href="/">https://bhbtc.xyz/</a>. Index metadata is published under CC BY 4.0; no third-party copyrighted PDFs or scans are re-hosted. Policy: No trade calls, no price shills, no paid ads.</p>
+    <p><a href="/data/datapackage.json">datapackage.json</a> · <a href="/data/whitepapers.html">whitepapers.html</a> · <a href="/data/satoshi-archive-index.html">satoshi-archive-index.html</a> · <a href="/data/satoshi-archive.html">satoshi-archive.html</a> · <a href="/data/satoshi-forensics.html">satoshi-forensics.html</a> · <a href="/data/overflow-warroom.html">overflow-warroom.html</a> · <a href="/data/satoshi-topic-atlas.html">satoshi-topic-atlas.html</a></p>
+  </footer>
+</main>
+</body>
+</html>

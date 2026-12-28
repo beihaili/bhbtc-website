@@ -71,6 +71,12 @@ describe("profile and public discovery contract", () => {
     expect(llms).toContain("/.well-known/sats4tokens.json");
     expect(llms).toContain("npm run crash-demo -- [cashu|lightning] [after-writeahead|after-mint]");
     expect(llms).toContain("https://bhbtc.xyz/data/satoshi-archive.json");
+    expect(llms).toContain("https://bhbtc.xyz/data/satoshi-topic-atlas.json");
+    expect(llms).toContain("https://bhbtc.xyz/data/datapackage.json");
+    expect(llms).toContain("https://bhbtc.xyz/data/satoshi-archive-index.json");
+    expect(llms).toContain("https://bhbtc.xyz/data/satoshi-archive-index.csv");
+    expect(llms).toContain("https://bhbtc.xyz/data/whitepapers.json");
+    expect(llms).toContain("https://bhbtc.xyz/data/whitepapers.csv");
     expect(llms).toContain("https://bhbtc.xyz/data/satoshi-forensics.json");
     expect(llms).toContain("https://bhbtc.xyz/data/overflow-warroom.json");
     expect(llms).toContain("https://bhbtc.xyz/q/<id>");
@@ -94,6 +100,27 @@ describe("profile and public discovery contract", () => {
     );
     expect(profileJson.endpoints.satoshi_archive_json).toBe(
       "https://bhbtc.xyz/data/satoshi-archive.json"
+    );
+    expect(profileJson.endpoints.satoshi_topic_atlas_json).toBe(
+      "https://bhbtc.xyz/data/satoshi-topic-atlas.json"
+    );
+    expect(profileJson.endpoints.datapackage_json).toBe(
+      "https://bhbtc.xyz/data/datapackage.json"
+    );
+    expect(profileJson.archive.datapackage_url).toBe(
+      "https://bhbtc.xyz/data/datapackage.json"
+    );
+    expect(profileJson.endpoints.satoshi_archive_index_json).toBe(
+      "https://bhbtc.xyz/data/satoshi-archive-index.json"
+    );
+    expect(profileJson.endpoints.satoshi_archive_index_csv).toBe(
+      "https://bhbtc.xyz/data/satoshi-archive-index.csv"
+    );
+    expect(profileJson.endpoints.whitepapers_json).toBe(
+      "https://bhbtc.xyz/data/whitepapers.json"
+    );
+    expect(profileJson.endpoints.whitepapers_csv).toBe(
+      "https://bhbtc.xyz/data/whitepapers.csv"
     );
     expect(profileJson.endpoints.satoshi_forensics_json).toBe(
       "https://bhbtc.xyz/data/satoshi-forensics.json"

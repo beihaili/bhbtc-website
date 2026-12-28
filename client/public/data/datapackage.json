@@ -1,0 +1,338 @@
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "profile": "data-package",
+  "name": "bhbtc-satoshi-primary-source-index",
+  "id": "https://bhbtc.xyz/data/datapackage.json",
+  "title": "bhbtc.xyz Bitcoin Whitepaper & Satoshi Nakamoto Primary-Source Index",
+  "description": "Deterministic, link-only Frictionless Data Package indexing Bitcoin whitepaper versions (4 documented stages + 2 witness copies) and 2008-2010 Satoshi Nakamoto primary writings (581 verified + 1 disputed 2014 outlier = 582 entries) with canonical UTC timestamps, SHA-256 hashes, and primary-source provenance URLs. Index metadata is licensed CC-BY-4.0; no third-party scans or PDFs are re-hosted, and primary writings remain under their original authors and archives.",
+  "version": "1.0.0",
+  "created": "2026-12-26T00:00:00Z",
+  "homepage": "https://bhbtc.xyz/",
+  "generated_by": "scripts/build-geo-datasets.mjs",
+  "license": "CC-BY-4.0",
+  "licenses": [
+    {
+      "name": "CC-BY-4.0",
+      "title": "Creative Commons Attribution 4.0 International",
+      "path": "https://creativecommons.org/licenses/by/4.0/"
+    }
+  ],
+  "redistribution_policy": "Metadata index only (CC-BY-4.0). Third-party PDFs, scans, and primary texts remain at their original archives and are NOT re-hosted here. This dataset makes no identity claim about Satoshi Nakamoto.",
+  "keywords": [
+    "bitcoin",
+    "satoshi-nakamoto",
+    "bitcoin-whitepaper",
+    "primary-sources",
+    "bitcointalk",
+    "open-data",
+    "frictionless"
+  ],
+  "contributors": [
+    {
+      "title": "Beihai (@bhbtc1337)",
+      "path": "https://bhbtc.xyz/",
+      "roles": [
+        "maintainer",
+        "curator"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "title": "Satoshi Nakamoto Institute (SNI) Complete Writings",
+      "path": "https://satoshi.nakamotoinstitute.org/"
+    },
+    {
+      "title": "bitcoin.org Canonical Bitcoin Whitepaper",
+      "path": "https://bitcoin.org/bitcoin.pdf"
+    },
+    {
+      "title": "Bitcoin Years Open Data",
+      "path": "https://bitcoinyears.com/open-data/"
+    },
+    {
+      "title": "Bitcoin Takeover Satoshi Archive",
+      "path": "https://bitcoin-takeover.com/satoshi-archive/"
+    }
+  ],
+  "resources": [
+    {
+      "profile": "data-resource",
+      "name": "whitepapers-json",
+      "path": "whitepapers.json",
+      "url": "https://bhbtc.xyz/data/whitepapers.json",
+      "title": "Bitcoin Whitepaper Version History Index (JSON)",
+      "description": "Four documented Bitcoin whitepaper stages plus two witness copies with verified UTC timestamps, byte sizes, SHA-256/MD5 digests, and link-only provenance URLs.",
+      "format": "json",
+      "mediatype": "application/json",
+      "encoding": "utf-8",
+      "bytes": 6478,
+      "hash": "sha256:abffd6b9338ff6584d6655f4421489d36aa16e6ce3cf94e83039b8c675d66171",
+      "row_count": 4,
+      "license": "CC-BY-4.0",
+      "licenses": [
+        {
+          "name": "CC-BY-4.0",
+          "title": "Creative Commons Attribution 4.0 International",
+          "path": "https://creativecommons.org/licenses/by/4.0/"
+        }
+      ],
+      "sources": [
+        {
+          "title": "bitcoin.org Canonical Bitcoin Whitepaper",
+          "path": "https://bitcoin.org/bitcoin.pdf"
+        },
+        {
+          "title": "Bitcoin Years Open Data",
+          "path": "https://bitcoinyears.com/open-data/"
+        },
+        {
+          "title": "Satoshi Nakamoto Institute (SNI) Complete Writings",
+          "path": "https://satoshi.nakamotoinstitute.org/"
+        }
+      ]
+    },
+    {
+      "profile": "tabular-data-resource",
+      "name": "whitepapers-csv",
+      "path": "whitepapers.csv",
+      "url": "https://bhbtc.xyz/data/whitepapers.csv",
+      "title": "Bitcoin Whitepaper Version History Index (CSV)",
+      "description": "RFC 4180 tabular export of the four documented Bitcoin whitepaper stages (link-only metadata, zero re-hosted PDFs).",
+      "format": "csv",
+      "mediatype": "text/csv",
+      "encoding": "utf-8",
+      "bytes": 2851,
+      "hash": "sha256:b93775f89072f2c8d5e1ab760b679e2164c13f01466e1756801d1ff2e9788708",
+      "row_count": 4,
+      "license": "CC-BY-4.0",
+      "licenses": [
+        {
+          "name": "CC-BY-4.0",
+          "title": "Creative Commons Attribution 4.0 International",
+          "path": "https://creativecommons.org/licenses/by/4.0/"
+        }
+      ],
+      "sources": [
+        {
+          "title": "bitcoin.org Canonical Bitcoin Whitepaper",
+          "path": "https://bitcoin.org/bitcoin.pdf"
+        },
+        {
+          "title": "Bitcoin Years Open Data",
+          "path": "https://bitcoinyears.com/open-data/"
+        },
+        {
+          "title": "Satoshi Nakamoto Institute (SNI) Complete Writings",
+          "path": "https://satoshi.nakamotoinstitute.org/"
+        }
+      ],
+      "dialect": {
+        "delimiter": ",",
+        "lineTerminator": "\n",
+        "quoteChar": "\"",
+        "doubleQuote": true,
+        "header": true
+      },
+      "schema": {
+        "fields": [
+          {
+            "name": "stage_id",
+            "type": "string"
+          },
+          {
+            "name": "stage_order",
+            "type": "integer"
+          },
+          {
+            "name": "label",
+            "type": "string"
+          },
+          {
+            "name": "title_at_stage",
+            "type": "string"
+          },
+          {
+            "name": "timestamp_utc",
+            "type": "datetime"
+          },
+          {
+            "name": "timestamp_basis",
+            "type": "string"
+          },
+          {
+            "name": "page_count",
+            "type": "integer"
+          },
+          {
+            "name": "size_bytes",
+            "type": "integer"
+          },
+          {
+            "name": "sha256",
+            "type": "string"
+          },
+          {
+            "name": "md5",
+            "type": "string"
+          },
+          {
+            "name": "contact_email_in_record",
+            "type": "string"
+          },
+          {
+            "name": "section_6_fee_note",
+            "type": "string"
+          },
+          {
+            "name": "source_url",
+            "type": "string"
+          },
+          {
+            "name": "corroborating_url",
+            "type": "string"
+          },
+          {
+            "name": "redistribution_status",
+            "type": "string"
+          },
+          {
+            "name": "license_note",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "profile": "data-resource",
+      "name": "satoshi-archive-index-json",
+      "path": "satoshi-archive-index.json",
+      "url": "https://bhbtc.xyz/data/satoshi-archive-index.json",
+      "title": "Satoshi Nakamoto Primary Archive Metadata Index (JSON)",
+      "description": "582 canonical Satoshi Nakamoto archive metadata records (581 verified 2008-2010 writings + 1 disputed 2014 outlier) with UTC timestamps, topic tags, primary source URLs, and deterministic content SHA-256 hashes.",
+      "format": "json",
+      "mediatype": "application/json",
+      "encoding": "utf-8",
+      "bytes": 390068,
+      "hash": "sha256:0441b4906828edb69d1bc4daba067b126eac5c0f852b1551f4e3206a2849a8eb",
+      "row_count": 582,
+      "license": "CC-BY-4.0",
+      "licenses": [
+        {
+          "name": "CC-BY-4.0",
+          "title": "Creative Commons Attribution 4.0 International",
+          "path": "https://creativecommons.org/licenses/by/4.0/"
+        }
+      ],
+      "sources": [
+        {
+          "title": "Satoshi Nakamoto Institute (SNI) Complete Writings",
+          "path": "https://satoshi.nakamotoinstitute.org/"
+        },
+        {
+          "title": "Bitcoin Years Open Data",
+          "path": "https://bitcoinyears.com/open-data/"
+        },
+        {
+          "title": "Bitcoin Takeover Satoshi Archive",
+          "path": "https://bitcoin-takeover.com/satoshi-archive/"
+        }
+      ]
+    },
+    {
+      "profile": "tabular-data-resource",
+      "name": "satoshi-archive-index-csv",
+      "path": "satoshi-archive-index.csv",
+      "url": "https://bhbtc.xyz/data/satoshi-archive-index.csv",
+      "title": "Satoshi Nakamoto Primary Archive Metadata Index (CSV)",
+      "description": "RFC 4180 tabular export of all 582 Satoshi Nakamoto archive metadata records with UTC timestamps, bitcoin_day offsets, source URLs, and content SHA-256 hashes.",
+      "format": "csv",
+      "mediatype": "text/csv",
+      "encoding": "utf-8",
+      "bytes": 203693,
+      "hash": "sha256:6b7cbb0625ff78c9a2711825003ccab82fd0d9d18b788966b72ff7f6b9cf66e1",
+      "row_count": 582,
+      "license": "CC-BY-4.0",
+      "licenses": [
+        {
+          "name": "CC-BY-4.0",
+          "title": "Creative Commons Attribution 4.0 International",
+          "path": "https://creativecommons.org/licenses/by/4.0/"
+        }
+      ],
+      "sources": [
+        {
+          "title": "Satoshi Nakamoto Institute (SNI) Complete Writings",
+          "path": "https://satoshi.nakamotoinstitute.org/"
+        },
+        {
+          "title": "Bitcoin Years Open Data",
+          "path": "https://bitcoinyears.com/open-data/"
+        },
+        {
+          "title": "Bitcoin Takeover Satoshi Archive",
+          "path": "https://bitcoin-takeover.com/satoshi-archive/"
+        }
+      ],
+      "dialect": {
+        "delimiter": ",",
+        "lineTerminator": "\n",
+        "quoteChar": "\"",
+        "doubleQuote": true,
+        "header": true
+      },
+      "schema": {
+        "fields": [
+          {
+            "name": "id",
+            "type": "string"
+          },
+          {
+            "name": "timestamp_utc",
+            "type": "datetime"
+          },
+          {
+            "name": "bitcoin_day",
+            "type": "integer"
+          },
+          {
+            "name": "source_platform",
+            "type": "string"
+          },
+          {
+            "name": "title",
+            "type": "string"
+          },
+          {
+            "name": "primary_topic",
+            "type": "string"
+          },
+          {
+            "name": "topics",
+            "type": "string"
+          },
+          {
+            "name": "disputed_outlier",
+            "type": "boolean"
+          },
+          {
+            "name": "source_url",
+            "type": "string"
+          },
+          {
+            "name": "content_sha256",
+            "type": "string"
+          },
+          {
+            "name": "license",
+            "type": "string"
+          },
+          {
+            "name": "redistribution_status",
+            "type": "string"
+          }
+        ]
+      }
+    }
+  ]
+}

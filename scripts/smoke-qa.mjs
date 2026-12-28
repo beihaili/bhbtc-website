@@ -74,7 +74,7 @@ async function waitForServer(url, timeoutMs = 10000) {
   throw new Error(`Server at ${url} did not start in time`);
 }
 
-function rawHttpGet(baseUrl, rawPath) {
+function rawHttpGet(baseUrl, rawPath, headers = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(baseUrl);
     const req = http.request(
@@ -83,6 +83,7 @@ function rawHttpGet(baseUrl, rawPath) {
         port: u.port || (u.protocol === "https:" ? 443 : 80),
         path: rawPath,
         method: "GET",
+        headers,
       },
       (res) => {
         res.resume();
@@ -242,38 +243,72 @@ async function main() {
     await waitForServer(`${BASE_URL}/`);
 
     const staticTests = [
-      ["/llms.txt", 200, "text/plain", "nosniff", true],
-      ["/ai/profile.json", 200, "application/json", "nosniff", true],
-      ["/data/satoshi-archive.json", 200, "application/json", "nosniff", true],
-      ["/q/email-1", 200, "text/html", "nosniff", true],
-      ["/ai", 200, "text/html", "nosniff", true],
-      ["/ai/", 200, "text/html", "nosniff", true],
-      ["/ai/workbench", 200, "text/html", "nosniff", true],
-      ["/ai/workbench/", 200, "text/html", "nosniff", true],
-      ["/data/missing-qa.json", 404, "text/plain", "nosniff", true],
-      ["/assets/missing-qa.js", 404, "text/plain", "nosniff", true],
-      ["/images/missing-qa.png", 404, "text/plain", "nosniff", true],
-      ["/q/nonexistent-qa", 404, "text/plain", "nosniff", true],
-      ["/q/%2e%2e/llms.txt", 404, "text/plain", "nosniff", true],
-      ["/data/%2e%2e/llms.txt", 404, "text/plain", "nosniff", true],
-      ["/data/", 404, "text/plain", "nosniff", true],
-      ["/assets/", 404, "text/plain", "nosniff", true],
-      ["/images/", 404, "text/plain", "nosniff", true],
-      ["/og/", 404, "text/plain", "nosniff", true],
+      ["/llms.txt", 200, "text/plain; charset=utf-8", "nosniff", true, "*"],
+      ["/ai/profile.json", 200, "application/json; charset=utf-8", "nosniff", true, "*"],
+      ["/data/datapackage.json", 200, "application/json; charset=utf-8", "nosniff", true, "*"],
+      ["/data/satoshi-archive.json", 200, "application/json; charset=utf-8", "nosniff", true, "*"],
+      ["/data/satoshi-topic-atlas.json", 200, "application/json; charset=utf-8", "nosniff", true, "*"],
+      ["/data/satoshi-forensics.json", 200, "application/json; charset=utf-8", "nosniff", true, "*"],
+      ["/data/overflow-warroom.json", 200, "application/json; charset=utf-8", "nosniff", true, "*"],
+      ["/data/whitepapers.json", 200, "application/json; charset=utf-8", "nosniff", true, "*"],
+      ["/data/whitepapers.csv", 200, "text/csv; charset=utf-8", "nosniff", true, "*"],
+      ["/data/satoshi-archive-index.json", 200, "application/json; charset=utf-8", "nosniff", true, "*"],
+      ["/data/satoshi-archive-index.csv", 200, "text/csv; charset=utf-8", "nosniff", true, "*"],
+      ["/q/email-1", 200, "text/html", "nosniff", true, null],
+      ["/ai", 200, "text/html", "nosniff", true, null],
+      ["/ai/", 200, "text/html", "nosniff", true, null],
+      ["/ai/workbench", 200, "text/html", "nosniff", true, null],
+      ["/ai/workbench/", 200, "text/html", "nosniff", true, null],
+      ["/data/missing-qa.json", 404, "text/plain", "nosniff", true, null],
+      ["/data/definitely-missing.json", 404, "text/plain", "nosniff", true, null],
+      ["/data/missing.csv", 404, "text/plain", "nosniff", true, null],
+      ["/data%2fmissing.json", 404, "text/plain", "nosniff", true, null],
+      ["/%64ata/missing.csv", 404, "text/plain", "nosniff", true, null],
+      ["/assets/missing-qa.js", 404, "text/plain", "nosniff", true, null],
+      ["/images/missing-qa.png", 404, "text/plain", "nosniff", true, null],
+      ["/q/nonexistent-qa", 404, "text/plain", "nosniff", true, null],
+      ["/q/%2e%2e/llms.txt", 404, "text/plain", "nosniff", true, null],
+      ["/data/%2e%2e/llms.txt", 404, "text/plain", "nosniff", true, null],
+      ["/data/", 404, "text/plain", "nosniff", true, null],
+      ["/assets/", 404, "text/plain", "nosniff", true, null],
+      ["/images/", 404, "text/plain", "nosniff", true, null],
+      ["/og/", 404, "text/plain", "nosniff", true, null],
     ];
-    for (const [p, status, ct, nosniff, requireCsp] of staticTests) {
-      const r = await rawHttpGet(BASE_URL, p);
+    // Guarantee every /data/*.json and /data/*.csv file on disk is live-checked for HTTP 200, CORS *, and Content-Type
+    const publicDataDir = path.join(REPO_ROOT, "client", "public", "data");
+    if (fs.existsSync(publicDataDir)) {
+      const checkedPaths = new Set(staticTests.map(([p]) => p));
+      for (const file of fs.readdirSync(publicDataDir).sort()) {
+        if (!file.endsWith(".json") && !file.endsWith(".csv")) continue;
+        const routePath = `/data/${file}`;
+        if (checkedPaths.has(routePath)) continue;
+        const ct = file.endsWith(".csv")
+          ? "text/csv; charset=utf-8"
+          : "application/json; charset=utf-8";
+        staticTests.push([routePath, 200, ct, "nosniff", true, "*"]);
+      }
+    }
+    let corsCheckCount = 0;
+    for (const [p, status, ct, nosniff, requireCsp, expectedCors] of staticTests) {
+      const r = await rawHttpGet(
+        BASE_URL,
+        p,
+        expectedCors ? { Origin: "https://example.com" } : {}
+      );
       const actualCt = String(r.headers["content-type"] || "").toLowerCase();
       const csp = String(r.headers["content-security-policy"] || "");
       const xcto = String(r.headers["x-content-type-options"] || "");
+      const acao = String(r.headers["access-control-allow-origin"] || "");
+      if (expectedCors !== null) corsCheckCount += 1;
       if (
         r.status !== status ||
         !actualCt.includes(ct) ||
         xcto !== nosniff ||
-        (requireCsp && !csp.includes("default-src"))
+        (requireCsp && !csp.includes("default-src")) ||
+        (expectedCors !== null && acao !== expectedCors)
       ) {
         failures.push(
-          `HTTP ${p}: got ${r.status} ${actualCt} xcto=${xcto} csp=${Boolean(csp)}`
+          `HTTP ${p}: got ${r.status} ${actualCt} xcto=${xcto} csp=${Boolean(csp)} acao=${acao || "(missing)"}`
         );
       }
       if (p.startsWith("/ai") && status === 200 && csp.includes("script-src 'self' 'unsafe-inline'")) {
@@ -335,7 +370,7 @@ async function main() {
       while (Date.now() < waitDeadline) {
         const ready = (
           await browser.send("Runtime.evaluate", {
-            expression: `Boolean(document.querySelector("h1")?.textContent?.trim() || (document.body?.innerText || "").includes("页面遇到了意外错误"))`,
+            expression: `Boolean(!document.querySelector('[data-prerendered="true"]') && (document.querySelector("h1")?.textContent?.trim() || (document.body?.innerText || "").includes("页面遇到了意外错误")))`,
             returnByValue: true,
           })
         ).result.value;
@@ -466,7 +501,7 @@ async function main() {
       console.error("[smoke-qa] FAILED:\n- " + failures.join("\n- "));
       process.exitCode = 1;
     } else {
-      console.log(`[smoke-qa] PASSED (${staticTests.length} HTTP checks, ${pages.length} dual-viewport/theme views, /ai+/ai/workbench+/blog redirects, theme toggle, blocked-localStorage, BTCDonation QR=${btc.maxSvg}px).`);
+      console.log(`[smoke-qa] PASSED (${staticTests.length} HTTP checks incl. ${corsCheckCount} CORS headers, ${pages.length} dual-viewport/theme views, /ai+/ai/workbench+/blog redirects, theme toggle, blocked-localStorage, BTCDonation QR=${btc.maxSvg}px).`);
     }
   } finally {
     if (browser) await browser.close();
