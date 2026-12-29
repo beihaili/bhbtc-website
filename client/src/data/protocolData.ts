@@ -976,7 +976,7 @@ export const STORIES_STATS = {
 } as const;
 
 export const EDUCATION_URLS = {
-  web3Demo: "https://beihaili.github.io/Get-Started-with-Web3/",
+  web3Demo: "https://web3.bhbtc.xyz/",
   web3Github: "https://github.com/beihaili/Get-Started-with-Web3",
   questsGithub: "https://github.com/beihaili/Bitcoin-Study-Quests",
 } as const;

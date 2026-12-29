@@ -83,7 +83,7 @@
 - License & Access: CC BY-SA 4.0 / MIT. Zero paywall, no registration.
 
 ## Wave 3 · Get-Started-with-Web3 & Bitcoin-Study-Quests
-- Interactive Learning Site: https://beihaili.github.io/Get-Started-with-Web3/
+- Interactive Learning Site: https://web3.bhbtc.xyz/
 - Main Repository: https://github.com/beihaili/Get-Started-with-Web3
 - Signet / Testnet Quest Track: https://github.com/beihaili/Bitcoin-Study-Quests
 - Stats: 585+ GitHub Stars, 11 modules, 62 lessons, 63 glossary terms, 124 bilingual AI index entries, 6-tool local read-only MCP Server, and 14-day Signet/Testnet hands-on quest track (zero exchange referral ads).

@@ -38,7 +38,7 @@ export const projectLinks = {
     github: "https://github.com/beihaili/Stories-about-Bitcoin",
   },
   getStartedWithWeb3: {
-    demo: "https://beihaili.github.io/Get-Started-with-Web3/",
+    demo: "https://web3.bhbtc.xyz/",
     github: "https://github.com/beihaili/Get-Started-with-Web3",
   },
   bitcoinStudyQuests: {

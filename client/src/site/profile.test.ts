@@ -35,7 +35,7 @@ describe("profile and public discovery contract", () => {
       "https://github.com/beihaili/Stories-about-Bitcoin"
     );
     expect(projectLinks.getStartedWithWeb3.demo).toBe(
-      "https://beihaili.github.io/Get-Started-with-Web3/"
+      "https://web3.bhbtc.xyz/"
     );
     expect(projectLinks.getStartedWithWeb3.github).toBe(
       "https://github.com/beihaili/Get-Started-with-Web3"
@@ -87,7 +87,7 @@ describe("profile and public discovery contract", () => {
     expect(llms).toContain(
       "https://beihaili.github.io/Stories-about-Bitcoin/en/"
     );
-    expect(llms).toContain("https://beihaili.github.io/Get-Started-with-Web3/");
+    expect(llms).toContain("https://web3.bhbtc.xyz/");
     expect(llms).toContain("https://github.com/beihaili/Bitcoin-Study-Quests");
     expect(llms).toContain(
       "https://x.com/bhbtc1337/status/2129814759268917479"

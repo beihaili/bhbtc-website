@@ -169,9 +169,9 @@ GET https://bhbtc.xyz/q/<id>   # Static pre-rendered X/OG quote cards
 
 # Get-Started-with-Web3 AI Layer & Local Read-Only MCP Server (6 tools)
 # Repo: ${projectLinks.getStartedWithWeb3.github}
-GET https://beihaili.github.io/Get-Started-with-Web3/llms.txt
-GET https://beihaili.github.io/Get-Started-with-Web3/ai/manifest.json
-GET https://beihaili.github.io/Get-Started-with-Web3/ai/content-index.json`;
+GET https://web3.bhbtc.xyz/llms.txt
+GET https://web3.bhbtc.xyz/ai/manifest.json
+GET https://web3.bhbtc.xyz/ai/content-index.json`;
 
 export const AGENT_EXTERNAL_LINKS = [
   {
